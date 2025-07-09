@@ -140,9 +140,84 @@ git push origin v1.0.0
 
 
 
-## context
+## context1
 目前使用的是最新版本rust2024 請不要擅自修改
 要寫[unsafe(no_mangle)]而不是[no_mangle] 否則編譯器不接受 請注意
 
-#
+## context2
+目前unity場景中已經有一個可以運行的天體場景 現在的目標是添加時間加速功能 以及非阻塞式的異步架構 為未來更大規模的天體系統鋪平道路 同時盡量避免因為模擬造成幀率下降 影響用戶體驗
+我的設想是
+1 對於時間加速功能 正常情況下遊戲是以一倍速度運行的(所以天體看起來幾乎沒有在移動 這是對的) 開發者可以輸入一個desire-time-warp(沒有ui 在inspector中輸入就好) 然後遊戲會逐漸的(不是瞬間跳到那個時間倍率)增加時間倍率 並且盡量在效能可以接受的情況下達到desire-time-warp
+所以這裡應該會有三個數
+current-global-time:遊戲的全局時間
+desired-time-warp:玩家要求的時間倍率
+current-time-warp:實際的時間倍率
+正常情況下時間倍率為一 當玩家調高desired-time-warp時 遊戲會慢慢的調高current-time-warp 如果說電腦可以接受這樣的運算消耗就會等於desired-time-warp 如果玩家實在要求太高的倍率 遊戲就會調高倍率直到一個程度停下 並且動態的調整current-time-warp 
+2 對於異步架構 我的想法是這樣 目前的同步架構 遊戲推進步長或是請求數據都是阻塞式的 如果時間倍率調高 rust模擬器負載提高 就會造成幀率下降 我們可以把遊戲的執行緒和模擬器的執行緒分隔開 甚至加入額外執行緒對這個過程進行管理 這樣遊戲只需要下推進或請求的命令而不需要等待結果 而模擬器可以專心運算而不會阻塞遊戲正常的進程
+3 我是否有說明不清楚或是可以更詳細的部分?任何技術細節 或是細微的不同都可以提出來討論
 
+我從別的類似項目找到一個做法 我描述一下
+rust端有一個星表 還有一個"推進到一段時間後為止的"命令prolong(t) 並且是在unity遊戲不同的另一個執行緒上的
+unity端會一直透過getstate 從rust端得到星表插值後的位置數據並更新場景 並且會拿目前的時間t_now與星曆最新的時間點做比較t_latest 如果t_now>=t_latest 就會下一個prolong的命令 而prolong的具體時長也可以根據情況或時間倍率變化 甚至可以提前一點變成t_now+10>=t_latest這樣
+
+## 方案
+方案 B：Unity 命令驅動模型 (您描述的)
+核心思想：Rust 的背景執行緒是被動的。它不自己跑，而是等待 Unity 的命令，完成一個「批次任務」後就停下休息，等待下一個命令。
+控制流程：
+Unity (消費者) 在 Update 中更新 currentGlobalTime。
+Unity 檢查 currentGlobalTime 是否即將超出緩衝區中最新的時間 t_latest (例如，currentGlobalTime > t_latest - 10.0)。
+如果即將超出，Unity 就呼叫 Rust 的 prolong(duration) 函式，命令 Rust 再多算一段時間的數據 (e.g., prolong(50.0))。
+Rust 接收到 prolong 命令後，在背景執行緒中執行一個 有明確終點 的迴圈，算完 duration 的量後，該執行緒就暫時休眠，直到下一次 prolong 被呼叫。
+優點：
+按需計算 (On-Demand)：只有在需要時才進行計算。當遊戲暫停或時間倍率很低時，Rust 執行緒幾乎不消耗 CPU 資源，非常節能。
+控制權在 Unity：Unity 對模擬的進度有更精準的控制權，所有驅動邏輯都在 SimulationManager 中，更符合遊戲開發者的直覺。
+缺點：
+可能有延遲：當 Unity 發出 prolong 命令時，如果此時玩家突然大幅提高 timeWarp，緩衝區的消耗速度會瞬間大於生產速度，可能會出現短暫的卡頓或等待，直到 prolong 的任務完成。
+更直觀：將驅動邏輯放在 Unity Update 中，由 SimulationManager 統一管理，讓整個系統的行為更容易預測和調試。
+更節能：按需計算的特性在遊戲靜止或低速運行時，對系統資源非常友好。
+易於擴展：未來如果有效能分析工具，可以很方便地在 prolong 的 duration 上做文章，例如根據幀率動態調整每次計算的時長，實現更精細的負載平衡。
+核心驅動：依然採用方案 B 的 命令驅動模式。Rust 執行緒在大部分時間是休眠的，等待 Unity 的 prolong_simulation 命令。
+智慧管理者 (Unity SimulationManager)：它不再是簡單地在緩衝區快用完時才發出命令，而是扮演一個更積極的 預測者 和 調節者 的角色。
+SimulationManager 在 Update 中的新工作流程：
+平滑地調整 currentTimeWarp：
+讀取用戶輸入的 desiredTimeWarp。
+平滑地、逐步地將 currentTimeWarp 朝著 desiredTimeWarp 靠近。
+這一步和方案 A 完全相同，確保了時間倍率不會瞬間突變。
+預測未來需求 (lookaheadTime)：
+這一步是關鍵。我們不再只關心緩衝區還「剩多少」，而是要預測「未來一段時間內會消耗多少」。
+一個簡單的預測可以是 lookaheadTime = 10.0 秒（真實時間），或者更複雜的 lookaheadTime = Mathf.Max(10.0, currentTimeWarp * 0.1)。
+檢查並下達命令：
+獲取 Rust 緩衝區中最新的時間戳 t_latest。
+獲取 Rust 背景執行緒的狀態 isCalculating。
+觸發條件：如果 currentGlobalTime + lookaheadTime > t_latest 並且 !isCalculating，這意味著「按照目前的速度，我們在 lookaheadTime 內就會把緩衝區吃完，並且模擬器現在有空，趕快去算！」。
+下達命令：呼叫 prolong_simulation(handle, prolongDuration)。
+prolongDuration 本身也可以是動態的，比如 prolongDuration = lookaheadTime * 2.0，確保每次計算的量都足以應付接下來兩個預測週期的消耗。
+動態降速 (安全閥)：
+如果在 Update 中，currentGlobalTime 已經 超過了 t_latest，這意味著緩衝區被徹底耗盡，模擬完全跟不上了。
+在這種極端情況下，SimulationManager 必須介入，強制降低 currentTimeWarp (例如 currentTimeWarp *= 0.9)，即使這違背了用戶的 desiredTimeWarp。這確保了系統不會崩潰，而是優雅地降級。這正是您提到的「動態調整」的精髓。
+為什麼這個混合方案是最好的？
+它擁有方案 B (命令驅動) 的 節能 和 控制直觀 的優點。
+它透過引入方案 A 的 動態倍率調整 和 預測機制，完美地彌補了方案 B 可能出現的延遲和卡頓問題。lookaheadTime 就像一個前瞻性的緩衝，平滑的 currentTimeWarp 則避免了對系統的衝擊。
+它實現了您最初的全部設想：一個非阻塞的、可動態調整時間倍率的、能應對極高性能要求的、同時又兼顧資源效率的異步架構
+我們設計的這個混合模型，在極端時間倍率下，恰恰能讓 Rust 模擬器發揮其最大潛能，幾乎無間斷地全速運行。
+讓我們來剖析一下在極限條件下，這個系統是如何運作的，以及為什麼它能做到這一點。
+極限時間倍率下的「無縫銜接」機制
+想像一下您將 desiredTimeWarp 從 1 一下子調高到 10,000。系統會發生一連串緊密銜接的連鎖反應：
+Unity 端：需求急劇膨脹
+SimulationManager 的 currentTimeWarp 會開始快速地朝 10,000 逼近。
+這導致遊戲內的全域時間 currentGlobalTime 的推進速度急劇加快。它像一頭猛獸，飛快地「吞噬」著緩衝區 (state_buffer) 裡的數據。
+第一次觸發：命令下達
+幾乎是瞬間，currentGlobalTime + lookaheadTime 就會大於緩衝區中最新的時間戳 t_latest。
+SimulationManager 檢查到 Rust 背景執行緒處於空閒狀態 (isCalculating == false)。
+立即下達命令：prolong_simulation(handle, duration)。Rust 執行緒被喚醒，開始埋頭苦幹，isCalculating 變為 true。
+關鍵的等待與追趕階段
+在接下來的幾十到幾百毫秒內，Rust 執行緒都在全力計算。
+在此期間，Unity 的 Update 每一幀 (每 16 毫秒) 都會執行檢查。它會看到 isCalculating == true，所以它會很耐心地等待，不會下達新的命令。
+與此同時，currentGlobalTime 仍在飛速追趕，越來越接近 t_latest。
+無縫的第二次觸發：零休息運轉
+Rust 執行緒終於完成了它的批次任務，將一大塊計算結果（例如，接下來 500 個遊戲時長的數據）寫入緩衝區，並更新了 t_latest。然後它將 isCalculating 設回 false，準備休息。
+然而，它根本沒有休息的機會。
+就在 Rust 完成任務後的下一個 Unity Update 影格（可能僅過去了幾微秒），SimulationManager 會立刻偵測到：
+isCalculating 已經變回 false (可以接受新任務了)。
+由於 currentTimeWarp 已經非常高，currentGlobalTime 的推進速度極快，導致 currentGlobalTime + lookaheadTime 幾乎立刻又一次超過了那個剛剛更新的 t_latest。
+立即下達第二個命令：prolong_simulation(...) 被再次呼叫。
