@@ -18,7 +18,7 @@ public class SimulationManager : MonoBehaviour
     private const double KM_PER_AU = 149597870.7;
     #endregion
 
-    #region Visualization
+    #region Visualization Constants
     [Header("Visualization")]
     [Tooltip("世界單位與天文單位 (AU) 的比例。1 表示 1 Unity 單位 = 1 AU。")]
     public float worldScale = 1f;
@@ -27,7 +27,7 @@ public class SimulationManager : MonoBehaviour
     public float visualRadiusScale = 1f;
     #endregion
     
-    #region FFI Structs and Imports
+    #region FFI Constants and Structs
     private const string DllName = "spacegame_nbody";
 
     [StructLayout(LayoutKind.Sequential)]
@@ -67,7 +67,7 @@ public class SimulationManager : MonoBehaviour
     private static extern void simulation_get_body_states(IntPtr simPtr, [Out] FfiBodyState[] outStates, uint len);
     #endregion
 
-    #region Runtime State
+    #region Runtime Variables
     private IntPtr simulationPtr;
     private Dictionary<int, GameObject> bodyGameObjects;
     private FfiBodyState[] bodyStateBuffer;
