@@ -31,7 +31,7 @@ public class SimulationData : ScriptableObject
 public class BodyData
 {
     public string name = "New Body";
-    public int id; // 確保每個天體的 ID 是唯一的
+    public long id; // 確保每個天體的 ID 是唯一的
     
     [Tooltip("天體質量（單位：太陽質量, M☉）")]
     public double mass_solar_masses = 1.0; // 預設為 1 個太陽質量

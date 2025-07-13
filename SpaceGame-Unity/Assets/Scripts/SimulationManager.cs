@@ -24,9 +24,22 @@ public class SimulationManager : MonoBehaviour
     public float worldScale = 1f;
 
     [Tooltip("將天體半徑 (公里) 縮放到可視大小的比例因子。")]
-    public float visualRadiusScale = 1f;
+    public float visualRadiusScale = 10f;
     #endregion
-    
+
+    #region Time Control
+    [Header("Time Control")]
+    [Tooltip("時間流逝的倍率。1.0 表示真實時間，100.0 表示 100 倍速。")]
+    [Range(0f, 100000f)]
+    public float timeScale = 1.0f;
+
+    [Tooltip("需要預先計算的軌道時長（模擬時間單位）。當前時間與已計算軌道末端的距離小於此值時，將觸發新的計算。")]
+    public double prolongLookahead_simTime = 10.0; // Corresponds to about 1.6 years
+
+    [Tooltip("每次延長軌道時，要計算的時長（模擬時間單位）。")]
+    public double dt_by_sim_time = 0.02; // 1 days approximately 
+    #endregion
+
     #region FFI Constants and Structs
     private const string DllName = "spacegame_nbody";
 
@@ -44,39 +57,39 @@ public class SimulationManager : MonoBehaviour
         public FfiVec3 position; // Unit: AU
         public FfiVec3 velocity; // Unit: AU / sim_time_unit
         public double mass;      // Unit: Solar Masses
-        public int id;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct FfiBodyState
-    {
-        public FfiVec3 position; // Unit: AU
-        public int id;
+        public ulong id;
     }
 
     [DllImport(DllName)]
-    private static extern IntPtr simulation_create(double dt_sim_time, double min_distance_au_sq, FfiBodyInit[] bodies, uint len);
+    private static extern IntPtr simulation_create(double dt_by_sim_time, double min_distance_au_sq, FfiBodyInit[] bodies, ulong len);
+
 
     [DllImport(DllName)]
     private static extern void simulation_destroy(IntPtr simPtr);
 
     [DllImport(DllName)]
-    private static extern void simulation_advance_step(IntPtr simPtr);
+    private static extern void simulation_prolong_trajectory(IntPtr simPtr, double t_target);
 
     [DllImport(DllName)]
-    private static extern void simulation_get_body_states(IntPtr simPtr, [Out] FfiBodyState[] outStates, uint len);
+    private static extern ulong simulation_get_positions_at_time(IntPtr simPtr, double t, [Out] FfiVec3[] out_positions, ulong len);
     #endregion
 
     #region Runtime Variables
     private IntPtr simulationPtr;
-    private Dictionary<int, GameObject> bodyGameObjects;
-    private FfiBodyState[] bodyStateBuffer;
-    #endregion
+    // We can use a List here because the order from SimulationData is preserved.
+    private List<GameObject> bodyGameObjects;
+    private FfiVec3[] positions_from_ffi;
 
+    public double current_gametime_by_sim_time = 0.0;
+    public double current_gametime_by_second=0.0;
+    private double latestSimulatedTime = 0.0;
+    #endregion
 
 
     void Start()
     {
+      
+
         if (data == null)
         {
             Debug.LogError("SimulationData is not assigned! Please create a data asset and assign it in the Inspector.");
@@ -85,33 +98,41 @@ public class SimulationManager : MonoBehaviour
         InitializeSimulation();
     }
 
-    void FixedUpdate()
-    {
-        if (simulationPtr == IntPtr.Zero) return;
-        
-        // 我們不在 FixedUpdate 中驅動，而是在 Start 中一次性傳遞 dt
-        // 如果需要動態 dt，則需要不同的 FFI 設計
+    void FixedUpdate(){
+        current_gametime_by_second += Time.fixedDeltaTime * timeScale;
+        // if timescale =1 , than the time flow in the unity scene should be one second by one second
+        current_gametime_by_sim_time = current_gametime_by_second / SECONDS_PER_YEAR * SIM_TIME_UNITS_PER_YEAR;
+        // this should be stable clock for the game
     }
 
     void Update()
     {
         if (simulationPtr == IntPtr.Zero) return;
 
-        // 1. 在 Rust 中推進模擬
-        simulation_advance_step(simulationPtr);
 
-        // 2. 從 Rust 獲取更新後的所有物體狀態
-        simulation_get_body_states(simulationPtr, bodyStateBuffer, (uint)bodyStateBuffer.Length);
+        // // 2. Check if we need to ask the simulation to compute more of the trajectory
 
-        // 3. 更新 Unity 場景中的 GameObjects
-        UpdateGameObjects();
+
+        // 3. Get the interpolated positions for the current game time
+        ulong positions_count = simulation_get_positions_at_time(simulationPtr, current_gametime_by_sim_time, positions_from_ffi, (ulong)positions_from_ffi.Length);
+
+        // 4. Update the GameObjects in the scene if we got valid data
+        if (positions_count > 0)
+        {
+            // UpdateGameObjects();
+            // Debug.Log($"update game objects");
+
+        }else{
+            simulation_prolong_trajectory(simulationPtr, current_gametime_by_sim_time + 20*dt_by_sim_time);
+            Debug.Log($"ask prolong to {current_gametime_by_sim_time + 20*dt_by_sim_time:F8} sim time units");
+        }
     }
 
     void OnDestroy()
     {
         CleanupSimulation();
     }
-    
+
     void OnApplicationQuit()
     {
         CleanupSimulation();
@@ -119,14 +140,9 @@ public class SimulationManager : MonoBehaviour
 
     private void InitializeSimulation()
     {
-        // --- 1. 執行單位轉換並準備 FFI 資料 ---
-        
-        // 將用戶輸入的 timeStep (秒) 轉換為模擬時間單位
-        double dt_sim_time = data.timeStep_seconds / (SECONDS_PER_YEAR / SIM_TIME_UNITS_PER_YEAR);
-
+ 
         var initialBodies = data.bodies.Select(b =>
         {
-            // 將用戶輸入的速度 (AU/年) 轉換為 (AU/模擬時間單位)
             double vel_x = b.initialVelocity_au_per_year.x / SIM_TIME_UNITS_PER_YEAR;
             double vel_y = b.initialVelocity_au_per_year.y / SIM_TIME_UNITS_PER_YEAR;
             double vel_z = b.initialVelocity_au_per_year.z / SIM_TIME_UNITS_PER_YEAR;
@@ -136,29 +152,40 @@ public class SimulationManager : MonoBehaviour
                 position = new FfiVec3 { x = b.initialPosition_au.x, y = b.initialPosition_au.y, z = b.initialPosition_au.z },
                 velocity = new FfiVec3 { x = vel_x, y = vel_y, z = vel_z },
                 mass = b.mass_solar_masses,
-                id = b.id
+                id = (ulong)b.id,
             };
         }).ToArray();
 
-        // --- 2. 創建 Rust 模擬實例 ---
-        uint bodyCount = (uint)initialBodies.Length;
+        // --- 2. Create Rust Simulation Instance ---
+        ulong bodyCount = (ulong)initialBodies.Length;
         simulationPtr = simulation_create(
-            dt_sim_time,
+            dt_by_sim_time,
             data.minDistanceAuSquared,
             initialBodies,
             bodyCount
         );
 
-        Debug.Log($"Rust simulation created. Pointer: {simulationPtr}, Bodies: {bodyCount}, dt (sim units): {dt_sim_time:G4}");
+        if (simulationPtr == IntPtr.Zero)
+        {
+            Debug.LogError("Failed to create Rust simulation. Check console for errors from the DLL.");
+            return;
+        }
 
-        // --- 3. 準備 Unity 視覺化物件 ---
-        bodyGameObjects = new Dictionary<int, GameObject>();
-        bodyStateBuffer = new FfiBodyState[bodyCount];
-        
+        Debug.Log($"Rust simulation created. Pointer: {simulationPtr}, Bodies: {bodyCount}, dt (sim units): {dt_by_sim_time:G4}");
+
+        // --- 3. Initial Trajectory Calculation ---
+        simulation_prolong_trajectory(simulationPtr, 20*dt_by_sim_time);
+        Debug.Log($"ask prolong to {20*dt_by_sim_time:F8} sim time units");
+
+
+
+                // --- 4. Prepare Unity Visualization ---
+        bodyGameObjects = new List<GameObject>((int)bodyCount);
+        positions_from_ffi = new FfiVec3[bodyCount];
+
         foreach (var bodyData in data.bodies)
         {
             GameObject bodyObject;
-
             Vector3 initialPos_world = new Vector3(
                 (float)(bodyData.initialPosition_au.x * worldScale),
                 (float)(bodyData.initialPosition_au.y * worldScale),
@@ -178,40 +205,36 @@ public class SimulationManager : MonoBehaviour
 
             bodyObject.name = $"{bodyData.name} (ID: {bodyData.id})";
 
-            // --- Set scale based on radius ---
-            // 1. Convert physical radius from km to world units, maintaining the world scale.
             float radiusInWorldUnits = (float)(bodyData.radius_km / KM_PER_AU) * worldScale;
-
-            // 2. Apply the visual scale factor. 
-            //    visualRadiusScale = 1 means no visual adjustment.
-            //    visualRadiusScale > 1 makes it appear larger than its scaled size.
             float visualRadius = radiusInWorldUnits * visualRadiusScale;
-
-            // A primitive sphere has a diameter of 1 unit. Its scale must match the desired visual diameter.
             float visualDiameter = visualRadius * 2.0f;
-            
+
             bodyObject.transform.localScale = new Vector3(visualDiameter, visualDiameter, visualDiameter);
-            
+
             var renderer = bodyObject.GetComponent<Renderer>();
             if (renderer != null)
             {
                 renderer.material.color = bodyData.color;
             }
-            
-            bodyGameObjects.Add(bodyData.id, bodyObject);
+
+            bodyGameObjects.Add(bodyObject);
         }
     }
 
+ 
+
     private void UpdateGameObjects()
     {
-        foreach (var state in bodyStateBuffer)
+        for (int i = 0; i < positions_from_ffi.Length; i++)
         {
-            if (bodyGameObjects.TryGetValue(state.id, out GameObject go))
+            if (i < bodyGameObjects.Count)
             {
+                var pos = positions_from_ffi[i];
+                var go = bodyGameObjects[i];
                 go.transform.position = new Vector3(
-                    (float)(state.position.x * worldScale),
-                    (float)(state.position.y * worldScale),
-                    (float)(state.position.z * worldScale)
+                    (float)(pos.x * worldScale),
+                    (float)(pos.y * worldScale),
+                    (float)(pos.z * worldScale)
                 );
             }
         }

@@ -16,7 +16,7 @@ MonoBehaviour:
   minDistanceAuSquared: 0.00000001
   bodies:
   - name: Sun
-    id: 0
+    id: 1
     mass_solar_masses: 1
     radius_km: 696340
     color: {r: 1, g: 0.8103016, b: 0, a: 0}
@@ -29,29 +29,29 @@ MonoBehaviour:
       y: 0
       z: 0
   - name: Earth
-    id: 1
-    mass_solar_masses: 1
+    id: 2
+    mass_solar_masses: 0.000003003
     radius_km: 696340
     color: {r: 0, g: 0.07380891, b: 1, a: 0}
     initialPosition_au:
-      x: 0
+      x: 1
       y: 0
       z: 0
     initialVelocity_au_per_year:
       x: 0
       y: 0
-      z: 0
+      z: 6.28
   - name: Mars
-    id: 2
-    mass_solar_masses: 1
+    id: 3
+    mass_solar_masses: 0.000003003
     radius_km: 696340
     color: {r: 1, g: 0, b: 0.069506645, a: 0}
     initialPosition_au:
-      x: 0
+      x: 1.5
       y: 0
       z: 0
     initialVelocity_au_per_year:
       x: 0
       y: 0
-      z: 0
+      z: 6.28
   bodyPrefab: {fileID: 0}

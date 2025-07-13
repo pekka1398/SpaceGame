@@ -1,6 +1,11 @@
 use glam::DVec3;
-use super::physics::Simulation;
-use std::slice;
+use super::physics::{ Body, Simulation};
+use std::{slice, panic};
+
+
+
+
+
 
 /// C-compatible vector struct for FFI.
 /// Now derives Copy and Clone to allow easy copying across the FFI boundary.
@@ -31,92 +36,166 @@ pub struct FfiBodyInit {
     pub position: FfiVec3,
     pub velocity: FfiVec3,
     pub mass: f64,
-    pub id: i32,
+    pub id: u64,
 }
 
-/// Current state of a body, passed from Rust to C#.
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct FfiBodyState {
-    pub position: FfiVec3,
-    pub id: i32,
+impl From<FfiBodyInit> for Body {
+    fn from(b: FfiBodyInit) -> Self {
+        Self { position_by_au: b.position.into(), velocity_by_au_per_sim_time: b.velocity.into(), acceleration_by_au_per_sim_time_sq: DVec3::ZERO, mass_by_solar_mass: b.mass, id: b.id }
+    }
 }
 
-/// Creates a new simulation instance.
-/// This function is unsafe because it dereferences raw pointers from the C# side.
-///
+
+
 /// # Arguments
-/// * `dt_sim_time`: The time step for each simulation tick, in simulation time units.
-///   (1 year = 2*PI simulation time units).
-/// * `min_distance_au_sq`: The minimum distance squared in AU, for gravity calculations.
+/// * `dt_sim_time`: The time step for each simulation tick.
+/// * `min_distance_au_sq`: The minimum distance squared for gravity calculations.
 /// * `bodies`: A pointer to an array of initial body states.
-///   Velocities are expected in AU per simulation time unit.
-///   Masses are expected in Solar Masses.
 /// * `len`: The number of bodies in the array.
+///
+/// # Returns
+/// A pointer to the created `Simulation` instance, or a null pointer if the
+/// number of bodies exceeds the maximum supported capacity.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn simulation_create(
     dt_sim_time: f64,
     min_distance_au_sq: f64,
     bodies: *const FfiBodyInit,
-    len: u32,
+    len: u64,
 ) -> *mut Simulation {
-    let mut sim = Simulation::new(dt_sim_time, min_distance_au_sq);
-    
-    // Unsafe block is required to dereference the raw pointer from C#.
-    let bodies_slice = unsafe { slice::from_raw_parts(bodies, len as usize) };
-    
-    // .into() now works because FfiVec3 is Copy.
-    for body_data in bodies_slice {
-        sim.add_body(
-            body_data.position.into(),
-            body_data.velocity.into(),
-            body_data.mass,
-            body_data.id,
-        );
+
+    if bodies.is_null() {
+        return std::ptr::null_mut();
     }
-    
-    Box::into_raw(Box::new(sim))
+    let ffi_bodies_slice = unsafe { slice::from_raw_parts(bodies, len as usize) };
+    let bodies_boxed: Box<[Body]> = ffi_bodies_slice
+    .iter()
+    .map(|ffi_body| Body::from(*ffi_body))
+    .collect();
+
+    if let Some(sim) = Simulation::new(&bodies_boxed, dt_sim_time, min_distance_au_sq,len as usize) {
+        Box::into_raw(Box::new(sim))  // 創建 *mut Simulation
+    } else {
+        std::ptr::null_mut()
+    }
+ 
 }
 
 /// Destroys the simulation instance and frees its memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn simulation_destroy(sim_ptr: *mut Simulation) {
-    if !sim_ptr.is_null() {
-        // Unsafe block required to convert raw pointer back to a Box for dropping.
-        unsafe { drop(Box::from_raw(sim_ptr)) };
-    }
-}
-
-/// Advances the simulation by one time step.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn simulation_advance_step(sim_ptr: *mut Simulation) {
-    // Unsafe block required to dereference the raw pointer.
-    if let Some(sim) = unsafe { sim_ptr.as_mut() } {
-        sim.advance();
-    }
-}
-
-/// Gets the current state (ID and position) of all bodies.
-/// Positions are returned in AU.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn simulation_get_body_states(sim_ptr: *mut Simulation, out_states: *mut FfiBodyState, len: u32) {
-    // Unsafe block required to dereference the raw pointer.
-    if let Some(sim) = unsafe { sim_ptr.as_ref() } {
-        let bodies_len = sim.bodies.len();
-        let out_len = len as usize;
-
-        if out_len < bodies_len {
+    eprintln!("Rust FFI: Entering simulation_destroy...");
+    let result = panic::catch_unwind(|| {
+        if sim_ptr.is_null() {
+            eprintln!("Rust FFI Warning: simulation_destroy received null sim_ptr.");
             return;
         }
+        unsafe { drop(Box::from_raw(sim_ptr)) };
+        eprintln!("Rust FFI Debug: Simulation destroyed successfully.");
+    });
+    if let Err(e) = result {
+        let err_msg = if let Some(s) = e.downcast_ref::<&str>() {
+            *s
+        } else if let Some(s) = e.downcast_ref::<String>() {
+            s
+        } else {
+            "Unknown panic occurred in simulation_destroy"
+        };
+        eprintln!("Rust FFI Panic: Caught a panic in simulation_destroy: {}", err_msg);
+    }
+}
 
-        // Unsafe block required to create a mutable slice from a raw pointer.
-        let out_slice = unsafe { slice::from_raw_parts_mut(out_states, bodies_len) };
+/// Commands the simulation to calculate the trajectory up to a target time `t_target`.
+/// This is a non-blocking call from the perspective of the game engine, but the
+/// work is done synchronously on the thread that calls this function.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn simulation_prolong_trajectory(sim_ptr: *mut Simulation, t_target: f64) {
+    // eprintln!("Rust FFI: Entering simulation_prolong_trajectory (target: {})..."); // This might be too noisy
+    let result = panic::catch_unwind(|| {
+        if sim_ptr.is_null() {
+            eprintln!("Rust FFI Error: simulation_prolong_trajectory received null sim_ptr.");
+            return;
+        }
+        if let Some(sim) = unsafe { sim_ptr.as_mut() } {
+            sim.prolong_future_trajectory(t_target);
+            // eprintln!("Rust FFI Debug: Trajectory prolonged successfully to {}.", t_target); // This might be too noisy
+        } else {
+            eprintln!("Rust FFI Error: simulation_prolong_trajectory failed to dereference sim_ptr.");
+        }
+    });
+    if let Err(e) = result {
+        let err_msg = if let Some(s) = e.downcast_ref::<&str>() {
+            *s
+        } else if let Some(s) = e.downcast_ref::<String>() {
+            s
+        } else {
+            "Unknown panic occurred in simulation_prolong_trajectory"
+        };
+        eprintln!("Rust FFI Panic: Caught a panic in simulation_prolong_trajectory: {}", err_msg);
+    }
+}
 
-        for (i, body) in sim.bodies.iter().enumerate() {
-            out_slice[i] = FfiBodyState {
-                position: body.position_au.into(),
-                id: body.id,
+/// Queries the state of all bodies at a specific time `t`.
+/// This function interpolates the pre-calculated trajectory to find the positions.
+///
+/// # Arguments
+/// * `sim_ptr`: Pointer to the simulation instance.
+/// * `t`: The absolute simulation time to query.
+/// * `out_states`: A pre-allocated C# buffer to write the results into.
+/// * `len`: The capacity of the `out_states` buffer.
+///
+/// # Returns
+/// The number of body states written to the buffer. Returns 0 if the query time
+/// is outside the calculated trajectory bounds.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn simulation_get_positions_at_time(
+    sim_ptr: *mut Simulation,
+    t: f64,
+    out_states: *mut FfiVec3,
+    len: u64,
+) -> u64 {
+    // eprintln!("Rust FFI: Entering simulation_get_positions_at_time (time: {})..."); // This might be too noisy
+    let result = panic::catch_unwind(|| {
+        if sim_ptr.is_null() {
+            eprintln!("Rust FFI Error: simulation_get_positions_at_time received null sim_ptr.");
+            return 0;
+        }
+        if out_states.is_null() || len == 0 {
+            eprintln!("Rust FFI Error: simulation_get_positions_at_time received null out_states pointer or zero length.");
+            return 0;
+        }
+
+        if let Some(sim) = unsafe { sim_ptr.as_ref() } {
+            if let Some(positions) = sim.get_bodies_position_state(t) {
+                let count = positions.len().min(len as usize);
+                let out_slice = unsafe { slice::from_raw_parts_mut(out_states, count) };
+                for i in 0..count {
+                    out_slice[i] = positions[i].into();
+                }
+                // eprintln!("Rust FFI Debug: get_positions_at_time returned {} positions.", count); // This might be too noisy
+                return count as u64;
+            } else {
+                // eprintln!("Rust FFI Debug: get_bodies_position_state returned None for time {}. This is expected if time is out of range.", t); // This might be too noisy
+                return 0; // Time is outside calculated trajectory bounds
+            }
+        } else {
+            eprintln!("Rust FFI Error: simulation_get_positions_at_time failed to dereference sim_ptr.");
+            return 0;
+        }
+    });
+
+    match result {
+        Ok(count) => count,
+        Err(e) => {
+            let err_msg = if let Some(s) = e.downcast_ref::<&str>() {
+                *s
+            } else if let Some(s) = e.downcast_ref::<String>() {
+                s
+            } else {
+                "Unknown panic occurred in simulation_get_positions_at_time"
             };
+            eprintln!("Rust FFI Panic: Caught a panic in simulation_get_positions_at_time: {}", err_msg);
+            0
         }
     }
 }

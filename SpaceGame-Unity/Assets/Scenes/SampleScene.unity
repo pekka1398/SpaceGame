@@ -408,7 +408,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   data: {fileID: 11400000, guid: 91757992d3bdae8468ada247d9c3d629, type: 2}
   worldScale: 1
-  visualRadiusScale: 1
+  visualRadiusScale: 10
+  timeScale: 1
+  prolongLookahead_simTime: 10
+  dt_by_sim_time: 0.1
+  current_gametime_by_sim_time: 0
+  current_gametime_by_second: 0
 --- !u!4 &1571032062
 Transform:
   m_ObjectHideFlags: 0
