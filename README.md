@@ -628,3 +628,6 @@ pub extern "C" fn check_health() -> bool {
 - ❌ 錯誤信息不明確或沒有
 
 **最佳防範策略：防禦性編程 + 全面測試 + 運行時檢查！**
+
+
+this is a prototype star map function for a space game.  the script will create some object in unity scene and moving them. i need you write a script OrbitManager.cs, its function will draw the celestial past trail and future predict trajectory. in rust-side nbody simulater has provided bodies' position data. before you start write it, you should ask me question about how i anticipate this script behavior, and also elaborate what you understand and how this script and the camera work so i can make sure what are you trying to do. until i confirm you completely clarify how the script work, you can write it.
