@@ -119,7 +119,7 @@ public class SimulationManager : MonoBehaviour
         // 4. Update the GameObjects in the scene if we got valid data
         if (positions_count > 0)
         {
-            // UpdateGameObjects();
+            UpdateGameObjects();
             // Debug.Log($"update game objects");
 
         }else{
