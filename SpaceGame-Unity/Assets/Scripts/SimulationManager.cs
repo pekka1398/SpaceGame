@@ -77,7 +77,7 @@ public class SimulationManager : MonoBehaviour
     #region Runtime Variables
     private IntPtr simulationPtr;
     // We can use a List here because the order from SimulationData is preserved.
-    private List<GameObject> bodyGameObjects;
+    public static List<GameObject> bodyGameObjects;
     private FfiVec3[] positions_from_ffi;
 
     public double current_gametime_by_sim_time = 0.0;
