@@ -9,3 +9,4 @@ panic = "unwind"
 
 [dependencies]
 glam = "0.28.0"
+nalgebra="0.32"

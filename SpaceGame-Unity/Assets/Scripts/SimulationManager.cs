@@ -52,7 +52,7 @@ public class SimulationManager : MonoBehaviour
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct FfiBodyInit
+    private struct FfiBody
     {
         public FfiVec3 position; // Unit: AU
         public FfiVec3 velocity; // Unit: AU / sim_time_unit
@@ -60,10 +60,10 @@ public class SimulationManager : MonoBehaviour
         public ulong id;
     }
 
+
     [DllImport(DllName)]
-    private static extern IntPtr simulation_create(double dt_by_sim_time, double min_distance_au_sq, FfiBodyInit[] bodies, ulong len);
-
-
+    private static extern IntPtr simulation_create(FfiBody[] bodies, ulong len, double dt, double min_dist_sq);
+   
     [DllImport(DllName)]
     private static extern void simulation_destroy(IntPtr simPtr);
 
@@ -147,7 +147,7 @@ public class SimulationManager : MonoBehaviour
             double vel_y = b.initialVelocity_au_per_year.y / SIM_TIME_UNITS_PER_YEAR;
             double vel_z = b.initialVelocity_au_per_year.z / SIM_TIME_UNITS_PER_YEAR;
 
-            return new FfiBodyInit
+            return new FfiBody
             {
                 position = new FfiVec3 { x = b.initialPosition_au.x, y = b.initialPosition_au.y, z = b.initialPosition_au.z },
                 velocity = new FfiVec3 { x = vel_x, y = vel_y, z = vel_z },
@@ -159,10 +159,10 @@ public class SimulationManager : MonoBehaviour
         // --- 2. Create Rust Simulation Instance ---
         ulong bodyCount = (ulong)initialBodies.Length;
         simulationPtr = simulation_create(
-            dt_by_sim_time,
-            data.minDistanceAuSquared,
             initialBodies,
-            bodyCount
+            bodyCount,
+            dt_by_sim_time,
+            data.minDistanceAuSquared
         );
 
         if (simulationPtr == IntPtr.Zero)
