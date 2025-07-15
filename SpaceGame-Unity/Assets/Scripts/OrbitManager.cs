@@ -23,14 +23,14 @@ public class OrbitManager : MonoBehaviour
     [Tooltip("Material for future trails (will be set to blue if null)")]
     public Material futureTrailMaterial;
 
-    public Color past_color=Color.red;
-    public Color future_color=Color.blue;
+    public Color past_color = Color.red;
+    public Color future_color = Color.blue;
     #endregion
 
     #region Constants
     private const double SIM_TIME_UNITS_PER_YEAR = 2.0 * Math.PI;
     private const double SECONDS_PER_YEAR = 31557600.0;
-    private const double SAMPLING_INTERVAL_SIM_TIME = 0.05; // Sample every 0.1 sim time units
+    private const double SAMPLING_INTERVAL_SIM_TIME = 0.005; // Sample every 0.1 sim time units
     #endregion
 
     #region FFI Imports
@@ -56,24 +56,59 @@ public class OrbitManager : MonoBehaviour
     private double lastUpdateTime = double.MinValue;
     #endregion
 
-    #region Trail Data Structure
+    #region Trail Data Structure - MODIFIED
+    private struct TrajectoryPoint
+    {
+        public Vector3 position;
+        public double simTime;
+        
+        public TrajectoryPoint(Vector3 pos, double time)
+        {
+            position = pos;
+            simTime = time;
+        }
+    }
+    
     private class TrailData
     {
         public GameObject pastTrailObj;
         public GameObject futureTrailObj;
-        public LineRenderer pastLineRenderer;
-        public LineRenderer futureLineRenderer;
-        public List<Vector3> pastPoints;
-        public List<Vector3> futurePoints;
+        public CustomLineRenderer pastCustomRenderer;    // CHANGED: Was pastLineRenderer
+        public CustomLineRenderer futureCustomRenderer;  // CHANGED: Was futureLineRenderer
+        public List<TrajectoryPoint> pastPoints;
+        public List<TrajectoryPoint> futurePoints;
         public string bodyName;
         public long bodyId;
+        public bool isInitialBuildComplete;
 
         public TrailData(string name, long id)
         {
             bodyName = name;
             bodyId = id;
-            pastPoints = new List<Vector3>();
-            futurePoints = new List<Vector3>();
+            pastPoints = new List<TrajectoryPoint>();
+            futurePoints = new List<TrajectoryPoint>();
+            isInitialBuildComplete = false;
+        }
+        
+        // Helper methods to get Vector3 arrays for rendering
+        public List<Vector3> GetPastPositions()
+        {
+            var positions = new List<Vector3>(pastPoints.Count);
+            for (int i = 0; i < pastPoints.Count; i++)
+            {
+                positions.Add(pastPoints[i].position);
+            }
+            return positions;
+        }
+        
+        public List<Vector3> GetFuturePositions()
+        {
+            var positions = new List<Vector3>(futurePoints.Count);
+            for (int i = 0; i < futurePoints.Count; i++)
+            {
+                positions.Add(futurePoints[i].position);
+            }
+            return positions;
         }
     }
     #endregion
@@ -98,12 +133,10 @@ public class OrbitManager : MonoBehaviour
         if (!isInitialized || simulationManager == null || simulationManager.data == null)
             return;
 
-        // Only update trails when simulation time has advanced significantly
         double currentSimTime = simulationManager.current_gametime_by_sim_time;
-        if (Math.Abs(currentSimTime - lastUpdateTime) < SAMPLING_INTERVAL_SIM_TIME * 0.5)
-            return;
-
-        UpdateAllTrails();
+        
+        // Update trails every frame now (since we made it efficient)
+        UpdateAllTrails(currentSimTime);
         lastUpdateTime = currentSimTime;
     }
 
@@ -134,100 +167,216 @@ public class OrbitManager : MonoBehaviour
     {
         var trailData = new TrailData(bodyData.name, bodyData.id);
 
-        // Create past trail object
+        // Create past trail object - MODIFIED
         trailData.pastTrailObj = new GameObject($"{bodyData.name}_PastTrail");
         trailData.pastTrailObj.transform.SetParent(this.transform);
-        trailData.pastLineRenderer = trailData.pastTrailObj.AddComponent<LineRenderer>();
-        SetupLineRenderer(trailData.pastLineRenderer, past_color, pastTrailMaterial);
+        trailData.pastCustomRenderer = trailData.pastTrailObj.AddComponent<CustomLineRenderer>();
+        SetupCustomLineRenderer(trailData.pastCustomRenderer, past_color, pastTrailMaterial);
 
-        // Create future trail object
+        // Create future trail object - MODIFIED
         trailData.futureTrailObj = new GameObject($"{bodyData.name}_FutureTrail");
         trailData.futureTrailObj.transform.SetParent(this.transform);
-        trailData.futureLineRenderer = trailData.futureTrailObj.AddComponent<LineRenderer>();
-        SetupLineRenderer(trailData.futureLineRenderer, future_color, futureTrailMaterial);
+        trailData.futureCustomRenderer = trailData.futureTrailObj.AddComponent<CustomLineRenderer>();
+        SetupCustomLineRenderer(trailData.futureCustomRenderer, future_color, futureTrailMaterial);
 
         bodyTrails[bodyData.id] = trailData;
     }
 
-    private void SetupLineRenderer(LineRenderer lr, Color color, Material material)
+    private void SetupCustomLineRenderer(CustomLineRenderer clr, Color color, Material material)
     {
-        lr.useWorldSpace = true;
-        lr.startWidth = lineWidth;
-        lr.endWidth = lineWidth;
-        lr.numCapVertices = 0;
-        lr.numCornerVertices = 0;
-        lr.positionCount = 0;
-
+        clr.lineWidth = lineWidth;
+        clr.lineColor = color;
+        clr.showLine = true;
+        
         if (material != null)
         {
-            lr.material = material;
+            clr.lineMaterial = material;
         }
-        else
-        {
-            // Create simple unlit material with the specified color
-            lr.material = new Material(Shader.Find("Sprites/Default"));
-            lr.material.color = color;
-        }
+        // If material is null, CustomLineRenderer will create a default material with the specified color
     }
 
-    private void UpdateAllTrails()
+    private void UpdateAllTrails(double currentSimTime)
     {
-        double currentSimTime = simulationManager.current_gametime_by_sim_time;
-
         foreach (var trailData in bodyTrails.Values)
         {
-            UpdatePastTrail(trailData, currentSimTime);
-            UpdateFutureTrail(trailData, currentSimTime);
-            RefreshLineRenderers(trailData);
+            if (!trailData.isInitialBuildComplete)
+            {
+                // Initial complete build
+                BuildCompleteTrail(trailData, currentSimTime);
+                trailData.isInitialBuildComplete = true;
+            }
+            else
+            {
+                // Incremental updates
+                UpdateTrailIncremental(trailData, currentSimTime);
+            }
+            
+            RefreshCustomRenderers(trailData);
         }
     }
 
-    private void UpdatePastTrail(TrailData trailData, double currentSimTime)
+    private void BuildCompleteTrail(TrailData trailData, double currentSimTime)
+    {
+        Debug.Log($"Building complete trail for {trailData.bodyName}");
+        
+        // Build past trail
+        BuildPastTrail(trailData, currentSimTime);
+        
+        // Build future trail  
+        BuildFutureTrail(trailData, currentSimTime);
+    }
+
+    private void BuildPastTrail(TrailData trailData, double currentSimTime)
     {
         trailData.pastPoints.Clear();
-
-        // Convert past trajectory length from seconds to sim time units
+        
         double pastLengthSimTime = SecondsToSimTime(past_trajectory_length);
         double startTime = Math.Max(0, currentSimTime - pastLengthSimTime);
 
-        // Sample positions from currentSimTime backwards to startTime
-        for (double t = currentSimTime; t >= startTime; t -= SAMPLING_INTERVAL_SIM_TIME)
+        // Sample from oldest to newest (for proper ordering)
+        for (double t = startTime; t <= currentSimTime; t += SAMPLING_INTERVAL_SIM_TIME)
         {
             if (SamplePositionAtTime(t, trailData.bodyId, out Vector3 position))
             {
-                trailData.pastPoints.Add(position);
+                trailData.pastPoints.Add(new TrajectoryPoint(position, t));
             }
             else
             {
-                // No more data available, stop sampling
                 break;
             }
         }
-
-        // Reverse the list so points are ordered from oldest to newest for proper line rendering
-        trailData.pastPoints.Reverse();
     }
 
-    private void UpdateFutureTrail(TrailData trailData, double currentSimTime)
+    private void BuildFutureTrail(TrailData trailData, double currentSimTime)
     {
         trailData.futurePoints.Clear();
-
-        // Convert future trajectory length from seconds to sim time units
+        
         double futureLengthSimTime = SecondsToSimTime(future_trajectory_length);
         double endTime = currentSimTime + futureLengthSimTime;
 
-        // Sample positions from currentSimTime to endTime
-        for (double t = currentSimTime; t <= endTime; t += SAMPLING_INTERVAL_SIM_TIME)
+        // Sample from current to furthest future
+        for (double t = currentSimTime + SAMPLING_INTERVAL_SIM_TIME; t <= endTime; t += SAMPLING_INTERVAL_SIM_TIME)
         {
             if (SamplePositionAtTime(t, trailData.bodyId, out Vector3 position))
             {
-                trailData.futurePoints.Add(position);
+                trailData.futurePoints.Add(new TrajectoryPoint(position, t));
             }
             else
             {
-                // No more data available, stop sampling
                 break;
             }
+        }
+    }
+
+    private void UpdateTrailIncremental(TrailData trailData, double currentSimTime)
+    {
+        // Zone 1: Extend past trail backwards from oldest point
+        ExtendPastTrailBackwards(trailData, currentSimTime);
+        
+        // Zone 2: Update current position and manage past/future boundary
+        UpdateCurrentPosition(trailData, currentSimTime);
+        
+        // Zone 3: Extend future trail forwards from furthest point
+        ExtendFutureTrailForwards(trailData, currentSimTime);
+        
+        // Clean up old points that exceed trail length limits
+        CleanupOldPoints(trailData, currentSimTime);
+    }
+
+    private void ExtendPastTrailBackwards(TrailData trailData, double currentSimTime)
+    {
+        if (trailData.pastPoints.Count == 0) return;
+        
+        // Find oldest time we currently have
+        double oldestTime = trailData.pastPoints[0].simTime;
+        double pastLimit = currentSimTime - SecondsToSimTime(past_trajectory_length);
+        
+        // Query backwards until no more data or reach limit
+        List<TrajectoryPoint> newOldPoints = new List<TrajectoryPoint>();
+        
+        for (double queryTime = oldestTime - SAMPLING_INTERVAL_SIM_TIME; 
+             queryTime >= pastLimit; 
+             queryTime -= SAMPLING_INTERVAL_SIM_TIME)
+        {
+            if (SamplePositionAtTime(queryTime, trailData.bodyId, out Vector3 position))
+            {
+                newOldPoints.Insert(0, new TrajectoryPoint(position, queryTime));
+            }
+            else
+            {
+                break; // No more data available
+            }
+        }
+        
+        // Add new old points to beginning of past trail
+        trailData.pastPoints.InsertRange(0, newOldPoints);
+    }
+
+    private void UpdateCurrentPosition(TrailData trailData, double currentSimTime)
+    {
+        // Add current position to end of past trail if we don't have it yet
+        bool hasCurrentPosition = trailData.pastPoints.Count > 0 && 
+                                 Math.Abs(trailData.pastPoints[trailData.pastPoints.Count - 1].simTime - currentSimTime) < SAMPLING_INTERVAL_SIM_TIME * 0.5;
+        
+        if (!hasCurrentPosition)
+        {
+            if (SamplePositionAtTime(currentSimTime, trailData.bodyId, out Vector3 currentPos))
+            {
+                trailData.pastPoints.Add(new TrajectoryPoint(currentPos, currentSimTime));
+            }
+        }
+        
+        // Move points from future to past that are now in the past
+        while (trailData.futurePoints.Count > 0 && trailData.futurePoints[0].simTime <= currentSimTime)
+        {
+            var point = trailData.futurePoints[0];
+            trailData.futurePoints.RemoveAt(0);
+            trailData.pastPoints.Add(point);
+        }
+    }
+
+    private void ExtendFutureTrailForwards(TrailData trailData, double currentSimTime)
+    {
+        // Find furthest time we currently have
+        double furthestTime = currentSimTime;
+        if (trailData.futurePoints.Count > 0)
+        {
+            furthestTime = trailData.futurePoints[trailData.futurePoints.Count - 1].simTime;
+        }
+        
+        double futureLimit = currentSimTime + SecondsToSimTime(future_trajectory_length);
+        
+        // Query forwards until no more data or reach limit
+        for (double queryTime = furthestTime + SAMPLING_INTERVAL_SIM_TIME; 
+             queryTime <= futureLimit; 
+             queryTime += SAMPLING_INTERVAL_SIM_TIME)
+        {
+            if (SamplePositionAtTime(queryTime, trailData.bodyId, out Vector3 position))
+            {
+                trailData.futurePoints.Add(new TrajectoryPoint(position, queryTime));
+            }
+            else
+            {
+                break; // No more data available
+            }
+        }
+    }
+
+    private void CleanupOldPoints(TrailData trailData, double currentSimTime)
+    {
+        // Remove past points that are too old
+        double pastLimit = currentSimTime - SecondsToSimTime(past_trajectory_length);
+        while (trailData.pastPoints.Count > 0 && trailData.pastPoints[0].simTime < pastLimit)
+        {
+            trailData.pastPoints.RemoveAt(0);
+        }
+        
+        // Remove future points that are too far
+        double futureLimit = currentSimTime + SecondsToSimTime(future_trajectory_length);
+        while (trailData.futurePoints.Count > 0 && 
+               trailData.futurePoints[trailData.futurePoints.Count - 1].simTime > futureLimit)
+        {
+            trailData.futurePoints.RemoveAt(trailData.futurePoints.Count - 1);
         }
     }
 
@@ -273,30 +422,30 @@ public class OrbitManager : MonoBehaviour
         return -1;
     }
 
-    private void RefreshLineRenderers(TrailData trailData)
+    private void RefreshCustomRenderers(TrailData trailData)  // CHANGED: Was RefreshLineRenderers
     {
-        // Update past trail line renderer
-        if (trailData.pastPoints.Count > 1)
+        // Update past trail custom renderer
+        var pastPositions = trailData.GetPastPositions();
+        if (pastPositions.Count > 1)
         {
-            trailData.pastLineRenderer.positionCount = trailData.pastPoints.Count;
-            trailData.pastLineRenderer.SetPositions(trailData.pastPoints.ToArray());
-            trailData.pastLineRenderer.enabled = true;
+            trailData.pastCustomRenderer.SetPoints(pastPositions);
+            trailData.pastCustomRenderer.showLine = true;
         }
         else
         {
-            trailData.pastLineRenderer.enabled = false;
+            trailData.pastCustomRenderer.showLine = false;
         }
 
-        // Update future trail line renderer
-        if (trailData.futurePoints.Count > 1)
+        // Update future trail custom renderer
+        var futurePositions = trailData.GetFuturePositions();
+        if (futurePositions.Count > 1)
         {
-            trailData.futureLineRenderer.positionCount = trailData.futurePoints.Count;
-            trailData.futureLineRenderer.SetPositions(trailData.futurePoints.ToArray());
-            trailData.futureLineRenderer.enabled = true;
+            trailData.futureCustomRenderer.SetPoints(futurePositions);
+            trailData.futureCustomRenderer.showLine = true;
         }
         else
         {
-            trailData.futureLineRenderer.enabled = false;
+            trailData.futureCustomRenderer.showLine = false;
         }
     }
 

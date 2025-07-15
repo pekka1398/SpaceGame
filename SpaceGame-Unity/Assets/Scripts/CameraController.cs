@@ -4,7 +4,7 @@ public class CameraController : MonoBehaviour
 {
     [Header("Camera Settings")]
     [Tooltip("Default distance when switching to a new target")]
-    public float defaultDistance = 1f;
+    public float defaultDistance = 10f;
     
     [Tooltip("Minimum allowed distance from target")]
     public float minDistance = 1f;
@@ -15,9 +15,13 @@ public class CameraController : MonoBehaviour
     [Tooltip("Mouse wheel sensitivity for zooming")]
     public float zoomSensitivity = 1f;
 
+    [Header("Target Settings")]
+    [Tooltip("ID of the body to target when the game starts")]
+    public int first_surrounding_body_id = 0;
+
     [Header("Debug")]
     [Tooltip("Currently targeted body ID (can be modified in inspector)")]
-    public int camera_current_surrounding_body_id = 1;
+    public int camera_current_surrounding_body_id = -1;
 
     #region Private Variables
     // Spherical coordinates relative to target
@@ -44,13 +48,28 @@ public class CameraController : MonoBehaviour
     // Angle limits
     private const float PHI_MIN = -80f;
     private const float PHI_MAX = 80f;
+    
+    // Distance tracking for UI events
+    private float lastReportedDistance = -1f;
+    private const float DISTANCE_REPORT_THRESHOLD = 5f; // Report distance changes > 5 units
     #endregion
 
     void Start()
     {
+        // Subscribe to UI events - THIS WAS MISSING!
+        UIEvents.OnCelestialBodySelected += OnCelestialBodySelectedFromUI;
+        
+        // Set initial target
+        SetTarget(first_surrounding_body_id);
     }
 
-    void Update()
+    void OnDestroy()
+    {
+        // Unsubscribe from UI events to prevent memory leaks
+        UIEvents.OnCelestialBodySelected -= OnCelestialBodySelectedFromUI;
+    }
+
+    void LateUpdate()
     {
         // Update debug field to match internal state
         if (currentTarget != null)
@@ -66,14 +85,24 @@ public class CameraController : MonoBehaviour
 
         HandleInput();
         UpdateCamera();
+        ReportDistanceChanges();
     }
+
+    #region Event Handlers
+    void OnCelestialBodySelectedFromUI(int bodyId)
+    {
+        // Handle celestial body selection from UI (icon clicks)
+        Debug.Log($"CameraController: Received UI event to target body {bodyId}");
+        SetTarget(bodyId);
+    }
+    #endregion
 
     void HandleInput()
     {
         // Block input during transition
         if (isTransitioning) return;
 
-        // Handle target selection (left mouse click)
+        // Handle target selection (left mouse click on 3D objects)
         HandleTargetSelection();
 
         // Handle camera rotation (right mouse drag)
@@ -95,6 +124,8 @@ public class CameraController : MonoBehaviour
                 if (bodyId >= 0)
                 {
                     SetTarget(bodyId);
+                    // Also trigger UI event so UI components know about the selection
+                    UIEvents.TriggerCelestialBodySelected(bodyId);
                 }
             }
         }
@@ -165,6 +196,9 @@ public class CameraController : MonoBehaviour
 
         currentTarget = newTarget;
         camera_current_surrounding_body_id = bodyId;
+
+        // Trigger camera target changed event for UI coordination
+        UIEvents.TriggerCameraTargetChanged(bodyId);
 
         // Start smooth transition
         StartTransition();
@@ -247,6 +281,20 @@ public class CameraController : MonoBehaviour
         transform.LookAt(currentTarget.transform.position, Vector3.up);
     }
 
+    void ReportDistanceChanges()
+    {
+        if (currentTarget != null)
+        {
+            float currentDistance = Vector3.Distance(transform.position, currentTarget.transform.position);
+            
+            if (lastReportedDistance < 0 || Mathf.Abs(currentDistance - lastReportedDistance) > DISTANCE_REPORT_THRESHOLD)
+            {
+                lastReportedDistance = currentDistance;
+                UIEvents.TriggerCameraDistanceChanged(currentDistance);
+            }
+        }
+    }
+
     Vector3 SphericalToCartesian(float r, float thetaDeg, float phiDeg)
     {
         // Convert degrees to radians
@@ -297,46 +345,3 @@ public class CameraController : MonoBehaviour
         }
     }
 }
-
-
-
-
-
-
-/*
-
-### **Core Functionality:**
-- **Target Selection:** Left-click on any celestial body to switch camera target
-- **Camera Rotation:** Right-click and drag to orbit around the target
-- **Zoom Control:** Mouse wheel to zoom in/out (respects minimum distance)
-- **Smooth Transitions:** 1.5-second smooth animation when switching targets
-
-### **Spherical Coordinate System:**
-- `theta`: Horizontal rotation (unlimited, 360° wrap-around)
-- `phi`: Vertical angle (-80° to +80° to prevent flipping)
-- `radius`: Distance from target (minimum limit, no maximum)
-
-### **Inspector Controls:**
-- `defaultDistance`: Initial distance when switching to new target
-- `minDistance`: Closest the camera can get
-- `mouseSensitivity` & `zoomSensitivity`: Input responsiveness
-- `camera_current_surrounding_body_id`: **Editable debug field** - you can change this in inspector to switch targets
-
-### **Debug Features:**
-- Scene view gizmos show current target and minimum distance sphere
-- Console logging when switching targets
-- Real-time debug field updates
-
-### **Usage Instructions:**
-1. Attach this script to your **Main Camera**
-2. Set `camera_current_surrounding_body_id` to your desired starting target (e.g., 0 for Sun)
-3. Adjust sensitivity and distance values as needed
-4. Play the game and use:
-   - **Left click** on objects to switch targets
-   - **Right click + drag** to rotate camera
-   - **Mouse wheel** to zoom in/out
-   - **Inspector field** `camera_current_surrounding_body_id` to manually switch targets
-
-The script automatically finds celestial bodies by their position in the `SimulationManager.bodyGameObjects` list, so body ID directly corresponds to list index. The camera smoothly follows moving objects and provides intuitive orbital controls!
-
-*/
