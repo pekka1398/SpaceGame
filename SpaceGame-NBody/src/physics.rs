@@ -62,24 +62,38 @@ impl<> PiecewiseTrajectory{
         for body_idx in 0..bodies_count {
             let mut body_coeffs = [DVec3::ZERO;MAX_TRAJECTORY_POLYNOMINAL_DEGREE];
 
-        // interpolate algorithm here ....
-            // linear interpolation (1st degree polynomial)
-             if buffer.len() > 1 {
+        // Hermite interpolation algorithm here ....
+            // Use cubic Hermite interpolation (3rd degree polynomial)
+            if buffer.len() > 1 {
                 let t0 = buffer.get(0).unwrap().time;
                 let t1 = buffer.get(buffer.len()-1).unwrap().time;
                 let p0 = buffer.get(0).unwrap().bodies[body_idx].position_by_au;
                 let p1 = buffer.get(buffer.len()-1).unwrap().bodies[body_idx].position_by_au;
+                let v0 = buffer.get(0).unwrap().bodies[body_idx].velocity_by_au_per_sim_time;
+                let v1 = buffer.get(buffer.len()-1).unwrap().bodies[body_idx].velocity_by_au_per_sim_time;
                 
-                // p(t) = a0 + a1*t
-                if (t1 - t0).abs() > 1e-9 { // Avoid division by zero
-                    let a1 = (p1 - p0) / (t1 - t0);
-                    let a0 = p0 - a1 * t0;
+                let dt = t1 - t0;
+                if dt.abs() > 1e-9 { // Avoid division by zero
+                    // Hermite interpolation using normalized time s = (t - t0) / dt
+                    // p(s) = (2s³ - 3s² + 1)p0 + (s³ - 2s² + s)(dt*v0) + (-2s³ + 3s²)p1 + (s³ - s²)(dt*v1)
                     
-                    body_coeffs[0] = a0; // constant term
-                    body_coeffs[1] = a1; // 1st degree term
+                    // Convert to polynomial coefficients: p(t) = a0 + a1*t + a2*t² + a3*t³
+                    // where t is the actual time (not normalized)
+                    
+                    // a0 = p0 (constant term)
+                    body_coeffs[0] = p0;
+                    
+                    // a1 = v0 (linear term coefficient)
+                    body_coeffs[1] = v0;
+                    
+                    // a2 = 3(p1-p0)/dt² - 2v0/dt - v1/dt (quadratic term)
+                    body_coeffs[2] = (3.0 * (p1 - p0) / (dt * dt)) - (2.0 * v0 / dt) - (v1 / dt);
+                    
+                    // a3 = 2(p0-p1)/dt³ + (v0+v1)/dt² (cubic term)
+                    body_coeffs[3] = (2.0 * (p0 - p1) / (dt * dt * dt)) + ((v0 + v1) / (dt * dt));
                 }
             }
-        // interpolate algorithm end
+        // Hermite interpolation algorithm end
 
             for coeff_idx in 0..MAX_TRAJECTORY_POLYNOMINAL_DEGREE {
                 coefficients[(body_idx, coeff_idx)] = body_coeffs[coeff_idx];
@@ -95,23 +109,44 @@ impl<> PiecewiseTrajectory{
 
     // 使用預計算優化（最高效）
     fn get_positions(&self, t: f64, bodies_count: usize) -> Vec<DVec3> {
+        let (positions, _) = self.get_position_and_velocity(t, bodies_count);
+        positions
+    }
+
+    // New method that returns both position and velocity
+    fn get_position_and_velocity(&self, t: f64, bodies_count: usize) -> (Vec<DVec3>, Vec<DVec3>) {
         let mut positions = Vec::with_capacity(bodies_count);
+        let mut velocities = Vec::with_capacity(bodies_count);
+        
+        // Normalize time to local segment time
+        let local_t = t - self.t_start;
         
         // 預計算 t 的各次方
         let mut t_powers = vec![1.0; MAX_TRAJECTORY_POLYNOMINAL_DEGREE];
         for i in 1..MAX_TRAJECTORY_POLYNOMINAL_DEGREE {
-            t_powers[i] = t_powers[i-1] * t;
+            t_powers[i] = t_powers[i-1] * local_t;
+        }
+        
+        // 預計算 t 的各次方的導數係數 (for velocity)
+        let mut t_derivative_coeffs = vec![0.0; MAX_TRAJECTORY_POLYNOMINAL_DEGREE];
+        for i in 1..MAX_TRAJECTORY_POLYNOMINAL_DEGREE {
+            t_derivative_coeffs[i] = (i as f64) * t_powers[i-1];
         }
         
         for i in 0..bodies_count {
             let mut position_i = DVec3::ZERO;
+            let mut velocity_i = DVec3::ZERO;
+            
             for j in 0..MAX_TRAJECTORY_POLYNOMINAL_DEGREE {
                 position_i += self.coefficients[(i, j)] * t_powers[j];
+                velocity_i += self.coefficients[(i, j)] * t_derivative_coeffs[j];
             }
+            
             positions.push(position_i);
+            velocities.push(velocity_i);
         }
         
-        positions
+        (positions, velocities)
     }
 }
 
