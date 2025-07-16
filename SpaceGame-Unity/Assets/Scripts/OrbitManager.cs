@@ -30,7 +30,7 @@ public class OrbitManager : MonoBehaviour
     #region Constants
     private const double SIM_TIME_UNITS_PER_YEAR = 2.0 * Math.PI;
     private const double SECONDS_PER_YEAR = 31557600.0;
-    private const double SAMPLING_INTERVAL_SIM_TIME = 0.005; // Sample every 0.1 sim time units
+    private const double SAMPLING_INTERVAL_SIM_TIME = 0.001; // Sample every 0.1 sim time units
     #endregion
 
     #region FFI Imports

@@ -41,7 +41,7 @@ public class SimulationManager : MonoBehaviour
     public double prolongLookahead_simTime = 10.0; // Corresponds to about 1.6 years
 
     [Tooltip("每次延長軌道時，要計算的時長（模擬時間單位）。")]
-    public double dt_by_sim_time = 0.02; // 1 days approximately 
+    public double dt_by_sim_time = 0.01; // 1 days approximately 
     #endregion
 
     #region FFI Constants and Structs
