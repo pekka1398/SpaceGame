@@ -44,8 +44,8 @@ public class BodyData
     [Tooltip("初始位置（單位：天文單位, AU）")]
     public Vector3d initialPosition_au;
     
-    [Tooltip("初始速度（單位：天文單位/年, AU/year）")]
-    public Vector3d initialVelocity_au_per_year;
+    [Tooltip("初始速度（單位：天文單位/天, AU/day）")]
+    public Vector3d initialVelocity_au_per_day;
 }
 
 /// <summary>

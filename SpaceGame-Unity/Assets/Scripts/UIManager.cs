@@ -11,6 +11,9 @@ public class UIManager : MonoBehaviour
     [Tooltip("Reference to the celestial body icon overlay component")]
     public CelestialBodyIconOverlay iconOverlay;
     
+    [Tooltip("Reference to the time control UI component")]
+    public TimeControlUI timeControlUI;
+    
     [Header("UI Containers")]
     [Tooltip("Parent transform for HUD elements")]
     public Transform hudParent;
@@ -107,6 +110,16 @@ public class UIManager : MonoBehaviour
                 iconOverlay = iconOverlayGO.AddComponent<CelestialBodyIconOverlay>();
             }
         }
+
+        // Find or create time control UI component
+        if (timeControlUI == null && hudParent != null)
+        {
+            timeControlUI = GetComponentInChildren<TimeControlUI>();
+            if (timeControlUI == null)
+            {
+                CreateTimeControlUI();
+            }
+        }
     }
 
     void CreateMainUICanvas()
@@ -129,6 +142,128 @@ public class UIManager : MonoBehaviour
         canvasGO.AddComponent<GraphicRaycaster>();
         
         Debug.Log("Main UI Canvas created automatically");
+    }
+
+    void CreateTimeControlUI()
+    {
+        // Create time control panel container
+        GameObject timeControlGO = new GameObject("Time Control Panel");
+        timeControlGO.transform.SetParent(hudParent, false);
+        
+        // Setup as a panel positioned at top-left
+        RectTransform panelRect = timeControlGO.AddComponent<RectTransform>();
+        panelRect.anchorMin = new Vector2(0, 1);
+        panelRect.anchorMax = new Vector2(0, 1);
+        panelRect.pivot = new Vector2(0, 1);
+        panelRect.anchoredPosition = new Vector2(20, -20);
+        panelRect.sizeDelta = new Vector2(400, 150);
+
+        // Add background panel
+        Image panelBg = timeControlGO.AddComponent<Image>();
+        panelBg.color = new Color(0, 0, 0, 0.6f);
+
+        // Create time scale text
+        GameObject timeScaleTextGO = new GameObject("TimeScale Text");
+        timeScaleTextGO.transform.SetParent(timeControlGO.transform, false);
+        RectTransform timeScaleTextRect = timeScaleTextGO.AddComponent<RectTransform>();
+        timeScaleTextRect.anchorMin = new Vector2(0, 0.6f);
+        timeScaleTextRect.anchorMax = new Vector2(1, 1);
+        timeScaleTextRect.offsetMin = new Vector2(10, 5);
+        timeScaleTextRect.offsetMax = new Vector2(-10, -5);
+        
+        Text timeScaleText = timeScaleTextGO.AddComponent<Text>();
+        timeScaleText.text = "Time Scale: 1.0x";
+        timeScaleText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        timeScaleText.fontSize = 30;
+        timeScaleText.color = Color.white;
+
+        // Create global time text
+        GameObject globalTimeTextGO = new GameObject("GlobalTime Text");
+        globalTimeTextGO.transform.SetParent(timeControlGO.transform, false);
+        RectTransform globalTimeTextRect = globalTimeTextGO.AddComponent<RectTransform>();
+        globalTimeTextRect.anchorMin = new Vector2(0, 0.2f);
+        globalTimeTextRect.anchorMax = new Vector2(1, 0.6f);
+        globalTimeTextRect.offsetMin = new Vector2(10, 5);
+        globalTimeTextRect.offsetMax = new Vector2(-10, -5);
+        
+        Text globalTimeText = globalTimeTextGO.AddComponent<Text>();
+        globalTimeText.text = "Time: 0.0s";
+        globalTimeText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        globalTimeText.fontSize = 30;
+        globalTimeText.color = Color.white;
+
+        // Create time scale slider
+        GameObject sliderGO = new GameObject("TimeScale Slider");
+        sliderGO.transform.SetParent(timeControlGO.transform, false);
+        RectTransform sliderRect = sliderGO.AddComponent<RectTransform>();
+        sliderRect.anchorMin = new Vector2(0, 0);
+        sliderRect.anchorMax = new Vector2(1, 0.2f);
+        sliderRect.offsetMin = new Vector2(10, 5);
+        sliderRect.offsetMax = new Vector2(-10, -5);
+
+        Slider timeScaleSlider = sliderGO.AddComponent<Slider>();
+        timeScaleSlider.minValue = 0f;  // log10(1)
+        timeScaleSlider.maxValue = 5f;  // log10(100000)
+        timeScaleSlider.value = 0f;
+
+        // Create slider background
+        GameObject sliderBg = new GameObject("Background");
+        sliderBg.transform.SetParent(sliderGO.transform, false);
+        RectTransform sliderBgRect = sliderBg.AddComponent<RectTransform>();
+        sliderBgRect.anchorMin = Vector2.zero;
+        sliderBgRect.anchorMax = Vector2.one;
+        sliderBgRect.offsetMin = Vector2.zero;
+        sliderBgRect.offsetMax = Vector2.zero;
+        Image sliderBgImage = sliderBg.AddComponent<Image>();
+        sliderBgImage.color = new Color(0.2f, 0.2f, 0.2f, 1f);
+        timeScaleSlider.targetGraphic = sliderBgImage;
+
+        // Create slider fill area
+        GameObject fillArea = new GameObject("Fill Area");
+        fillArea.transform.SetParent(sliderGO.transform, false);
+        RectTransform fillAreaRect = fillArea.AddComponent<RectTransform>();
+        fillAreaRect.anchorMin = Vector2.zero;
+        fillAreaRect.anchorMax = Vector2.one;
+        fillAreaRect.offsetMin = Vector2.zero;
+        fillAreaRect.offsetMax = Vector2.zero;
+
+        GameObject fill = new GameObject("Fill");
+        fill.transform.SetParent(fillArea.transform, false);
+        RectTransform fillRect = fill.AddComponent<RectTransform>();
+        fillRect.anchorMin = Vector2.zero;
+        fillRect.anchorMax = Vector2.one;
+        fillRect.offsetMin = Vector2.zero;
+        fillRect.offsetMax = Vector2.zero;
+        Image fillImage = fill.AddComponent<Image>();
+        fillImage.color = new Color(0.3f, 0.6f, 1f, 1f);
+        timeScaleSlider.fillRect = fillRect;
+
+        // Create slider handle area
+        GameObject handleArea = new GameObject("Handle Slide Area");
+        handleArea.transform.SetParent(sliderGO.transform, false);
+        RectTransform handleAreaRect = handleArea.AddComponent<RectTransform>();
+        handleAreaRect.anchorMin = Vector2.zero;
+        handleAreaRect.anchorMax = Vector2.one;
+        handleAreaRect.offsetMin = new Vector2(10, 0);
+        handleAreaRect.offsetMax = new Vector2(-10, 0);
+
+        GameObject handle = new GameObject("Handle");
+        handle.transform.SetParent(handleArea.transform, false);
+        RectTransform handleRect = handle.AddComponent<RectTransform>();
+        handleRect.anchorMin = new Vector2(0.5f, 0.5f);
+        handleRect.anchorMax = new Vector2(0.5f, 0.5f);
+        handleRect.sizeDelta = new Vector2(20, 20);
+        Image handleImage = handle.AddComponent<Image>();
+        handleImage.color = Color.white;
+        timeScaleSlider.handleRect = handleRect;
+
+        // Assign references to TimeControlUI component
+        timeControlUI = timeControlGO.AddComponent<TimeControlUI>();
+        timeControlUI.timeScaleText = timeScaleText.GetComponent<Text>() as UnityEngine.UI.Text;
+        timeControlUI.globalTimeText = globalTimeText.GetComponent<Text>() as UnityEngine.UI.Text;
+        timeControlUI.timeScaleSlider = timeScaleSlider;
+
+        Debug.Log("Time Control UI created automatically");
     }
     #endregion
 

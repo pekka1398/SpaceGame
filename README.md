@@ -631,3 +631,45 @@ pub extern "C" fn check_health() -> bool {
 
 
 this is a prototype star map function for a space game.  the script will create some object in unity scene and moving them. i need you write a script OrbitManager.cs, its function will draw the celestial past trail and future predict trajectory. in rust-side nbody simulater has provided bodies' position data. before you start write it, you should ask me question about how i anticipate this script behavior, and also elaborate what you understand and how this script and the camera work so i can make sure what are you trying to do. until i confirm you completely clarify how the script work, you can write it.
+
+
+
+
+
+
+
+
+
+
+
+
+
+簡易ui
+加入完整的太陽系行星參數
+
+軌道分析 pe ap an dn 離心率 軌道速度 高度等等
+更好的n體算法和插值算法
+加入飛船 機動等
+
+texture 視覺效果 讓行星不再是純色球
+軌道線繪製優化 效能 重疊省效能等
+
+調參數 優化體驗
+
+發布 demo1
+
+進階星圖功能 參照系變換 異步 多執行緒 更好的多體算法等
+
+or 開始開發實際的遊戲場景 飛船地形 人物控制等
+
+https://zhuanlan.zhihu.com/p/130428432
+優化
+
+this is a space game prototype, just complete these simple ui function first
+1 showing timescale by text, and current global time. unit is second
+2 a adjustalbe slidebar/other ui object for adjust time scale
+3 
+
+
+
+simulation積分(積分步長) 可以異步自適應步長->snapshots(buffer len) 應該是同步的?-> 結果儲存成分段多項式(多項式分段長度有關插植) 同步的-> 軌道線 (繪製interval 也可能自適應)

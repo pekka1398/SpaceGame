@@ -12,8 +12,12 @@ public class SimulationManager : MonoBehaviour
     #region Unit Conversion Constants
     // 1 年對應的模擬時間單位 (2 * PI)
     private const double SIM_TIME_UNITS_PER_YEAR = 2.0 * Math.PI;
+    // 1 天對應的模擬時間單位 (2 * PI / 365.25)
+    private const double SIM_TIME_UNITS_PER_DAY = SIM_TIME_UNITS_PER_YEAR / 365.25;
     // 1 年的秒數 (365.25 天)
     private const double SECONDS_PER_YEAR = 31557600.0;
+    // 1 天的秒數
+    private const double SECONDS_PER_DAY = 86400.0;
     // 1 天文單位對應的公里數
     private const double KM_PER_AU = 149597870.7;
     #endregion
@@ -143,9 +147,9 @@ public class SimulationManager : MonoBehaviour
  
         var initialBodies = data.bodies.Select(b =>
         {
-            double vel_x = b.initialVelocity_au_per_year.x / SIM_TIME_UNITS_PER_YEAR;
-            double vel_y = b.initialVelocity_au_per_year.y / SIM_TIME_UNITS_PER_YEAR;
-            double vel_z = b.initialVelocity_au_per_year.z / SIM_TIME_UNITS_PER_YEAR;
+            double vel_x = b.initialVelocity_au_per_day.x / SIM_TIME_UNITS_PER_DAY;
+            double vel_y = b.initialVelocity_au_per_day.y / SIM_TIME_UNITS_PER_DAY;
+            double vel_z = b.initialVelocity_au_per_day.z / SIM_TIME_UNITS_PER_DAY;
 
             return new FfiBody
             {
