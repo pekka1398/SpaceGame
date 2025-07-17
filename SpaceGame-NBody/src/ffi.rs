@@ -3,6 +3,8 @@ use super::physics::{Body, Ship, SimulationCore};
 use std::slice;
 use std::panic::AssertUnwindSafe;
 
+
+
 // # N-Body Gravitational Simulation Library - FFI Interface
 // 
 // This library provides a high-performance N-body gravitational simulation with ship integration.
@@ -30,6 +32,12 @@ use std::panic::AssertUnwindSafe;
 // - Functions return 0 on failure, positive values on success
 // - All functions include panic safety - panics are caught and converted to error returns
 // - Check return values: 0 = failure, >0 = success or count
+
+
+
+
+
+
 
 /// C-compatible 3D vector structure for position and velocity data exchange.
 /// 
@@ -550,34 +558,7 @@ pub unsafe extern "C" fn simulation_get_all_celestials_positions_and_velocities_
 ///   - **Position**: Starting location in AU relative to simulation origin
 ///   - **Velocity**: Initial velocity in AU/sim_time
 ///   - **Mass**: Ship mass in solar masses (affects gravitational attraction felt)
-///   - **ID**: Input ID is ignored; function assigns unique ID
-/// 
-/// ## Returns
-/// * **Success**: Unique ship ID (always ≥ 1000 to avoid conflicts with celestial body IDs)
-/// * **Failure**: 0 if:
-///   - Invalid simulation pointer
-///   - Memory allocation failure
-///   - Internal error during ship initialization
-/// 
-/// ## Ship ID Management
-/// * Ship IDs are automatically assigned starting from 1000
-/// * IDs are unique within the simulation lifetime
-/// * IDs are not reused even if ships are removed
-/// * Input ship.id value is ignored and overwritten
-/// 
-/// ## Integration Timing
-/// * Ships start integration from the current simulation time
-/// * If simulation hasn't been advanced, ships start at t=0.0
-/// * Ships automatically catch up to current simulation state
-/// 
-/// ## Memory and Performance Impact
-/// * Each ship adds minimal overhead to celestial body integration
-/// * Ship trajectory storage grows over time (auto-managed)
-/// * Integration cost scales linearly with number of ships
-/// 
-/// ## Safety Requirements
-/// * Simulation instance must remain valid for ship lifetime
-/// * Ship data is copied - input structure can be safely modified after call
+///   - **ID**: id for ship
 /// 
 /// ## Example Usage
 /// ```c
@@ -586,7 +567,7 @@ pub unsafe extern "C" fn simulation_get_all_celestials_positions_and_velocities_
 /// ship_data.position = {1.0, 0.0, 0.0};           // 1 AU from origin
 /// ship_data.velocity = {0.0, 1.41, 0.0};          // Escape velocity
 /// ship_data.mass = 1e-12;                         // Small mass (1 microgram in solar masses)
-/// ship_data.id = 999;                             // Ignored - will be reassigned
+/// ship_data.id = 1000; 
 /// 
 /// uint64_t ship_id = simulation_add_ship(sim, ship_data);
 /// if (ship_id > 0) {
@@ -607,16 +588,11 @@ pub unsafe extern "C" fn simulation_add_ship(
     
     match unsafe { sim_ptr.as_mut() } {
         Some(sim) => {
-            match std::panic::catch_unwind(AssertUnwindSafe(|| {
                 let rust_ship: Ship = ship.into();
-                sim.add_ship(rust_ship)
-            })) {
-                Ok(ship_id) => ship_id,
-                Err(_) => {
-                    eprintln!("simulation_add_ship: Panic occurred during ship addition");
-                    0
-                }
-            }
+                sim.add_ship(rust_ship);
+            
+                    rust_ship.id
+                
         },
         None => {
             eprintln!("simulation_add_ship: Invalid simulation pointer");
@@ -705,4 +681,166 @@ pub unsafe extern "C" fn simulation_remove_ship(
             0
         }
     }
+}
+
+
+
+
+/// Queries the position and velocity of a specific ship at a given time.
+///
+/// # Safety
+/// - `sim_ptr` must be a valid pointer returned by `simulation_create`
+/// - `out_position` must be a valid pointer to an `FfiVec3` struct
+/// - `out_velocity` must be a valid pointer to an `FfiVec3` struct
+/// 
+/// # Arguments
+/// * `sim_ptr`: Pointer to simulation instance
+/// * `ship_id`: ID of the ship to query
+/// * `t`: Query time
+/// * `out_position`: Pointer to output position
+/// * `out_velocity`: Pointer to output velocity
+///
+/// # Returns
+/// 1 if the query was successful, 0 if the ship was not found, time is out of range, or an error occurred
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn simulation_get_single_ship_position_and_velocity_at_time(
+    sim_ptr: *const SimulationCore,
+    ship_id: u64,
+    t: f64,
+    out_position: *mut FfiVec3,
+    out_velocity: *mut FfiVec3,
+) -> u32 {
+    if sim_ptr.is_null() || out_position.is_null() || out_velocity.is_null() {
+        return 0;
+    }
+    
+    let sim = match unsafe { sim_ptr.as_ref() } {
+        Some(s) => s,
+        None => {
+            eprintln!("simulation_get_single_ship_position_and_velocity_at_time: Invalid simulation pointer");
+            return 0;
+        }
+    };
+    
+    let result = std::panic::catch_unwind(|| {
+        sim.get_single_ship_position_and_velocity_state(t, ship_id)
+    });
+    
+    let (position, velocity) = match result {
+        Ok(Some((pos, vel))) => (pos, vel),
+        Ok(None) => {
+            // Ship not found or query time is outside simulated range
+            return 0;
+        },
+        Err(_) => {
+            eprintln!("simulation_get_single_ship_position_and_velocity_at_time: Panic occurred during query");
+            return 0;
+        }
+    };
+    
+    unsafe {
+        *out_position = position.into();
+        *out_velocity = velocity.into();
+    }
+    
+    1
+}
+
+/// Queries positions and velocities of all ships at a specific time.
+///
+/// # Safety
+/// - `sim_ptr` must be a valid pointer returned by `simulation_create`
+/// - `out_positions` must be a valid pointer to an array with at least `buffer_capacity` elements
+/// - `out_velocities` must be a valid pointer to an array with at least `buffer_capacity` elements
+/// - `out_ship_ids` must be a valid pointer to an array with at least `buffer_capacity` elements (optional, can be null)
+/// - All output buffers must remain valid during this call
+///
+/// # Arguments
+/// * `sim_ptr`: Pointer to simulation instance
+/// * `t`: Query time
+/// * `out_positions`: Pre-allocated buffer for position results
+/// * `out_velocities`: Pre-allocated buffer for velocity results
+/// * `out_ship_ids`: Pre-allocated buffer for ship IDs (can be null if not needed)
+/// * `buffer_capacity`: Size of all output buffers
+///
+/// # Returns
+/// The number of ships with successful queries written to the output buffers.
+/// Returns 0 if:
+/// - Invalid parameters
+/// - Query time is outside the simulated range for all ships
+/// - An error occurs during calculation
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn simulation_get_all_ships_positions_and_velocities_at_time(
+    sim_ptr: *const SimulationCore,
+    t: f64,
+    out_positions: *mut FfiVec3,
+    out_velocities: *mut FfiVec3,
+    out_ship_ids: *mut u64, // Can be null if IDs are not needed
+    buffer_capacity: usize,
+) -> u64 {
+    if sim_ptr.is_null() || out_positions.is_null() || out_velocities.is_null() || buffer_capacity == 0 {
+        return 0;
+    }
+    
+    let sim = match unsafe { sim_ptr.as_ref() } {
+        Some(s) => s,
+        None => {
+            eprintln!("simulation_get_all_ships_positions_and_velocities_at_time: Invalid simulation pointer");
+            return 0;
+        }
+    };
+    
+    let result = std::panic::catch_unwind(|| {
+        // Query all ships at once using the new method
+        let ship_results = sim.get_all_ships_positions_and_velocities_at_time(t);
+        
+        let mut positions: Vec<DVec3> = Vec::new();
+        let mut velocities: Vec<DVec3> = Vec::new();
+        let mut ship_ids: Vec<u64> = Vec::new();
+        
+        // Collect successful queries
+        for (ship_id, result) in ship_results {
+            if let Some((position, velocity)) = result {
+                positions.push(position);
+                velocities.push(velocity);
+                ship_ids.push(ship_id);
+            }
+        }
+        
+        (positions, velocities, ship_ids)
+    });
+    
+    let (positions, velocities, ship_ids) = match result {
+        Ok(data) => data,
+        Err(_) => {
+            eprintln!("simulation_get_all_ships_positions_and_velocities_at_time: Panic occurred during query");
+            return 0;
+        }
+    };
+    
+    let write_count = positions.len().min(buffer_capacity);
+    let positions_slice = unsafe { 
+        slice::from_raw_parts_mut(out_positions, write_count) 
+    };
+    let velocities_slice = unsafe { 
+        slice::from_raw_parts_mut(out_velocities, write_count) 
+    };
+    
+    // Copy position and velocity data
+    for i in 0..write_count {
+        positions_slice[i] = positions[i].into();
+        velocities_slice[i] = velocities[i].into();
+    }
+    
+    // Copy ship IDs if requested
+    if !out_ship_ids.is_null() {
+        let ship_ids_slice = unsafe { 
+            slice::from_raw_parts_mut(out_ship_ids, write_count) 
+        };
+        for i in 0..write_count {
+            ship_ids_slice[i] = ship_ids[i];
+        }
+    }
+    
+    write_count as u64
 }

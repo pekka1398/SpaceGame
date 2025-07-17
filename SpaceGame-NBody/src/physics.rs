@@ -243,7 +243,6 @@ pub struct SimulationCore {
     ships_trajectories: Vec<JointTrajectoryForSingleBody>,
     ships_count: usize,
     ship_dt_by_sim_time: f64,
-    next_ship_id: u64,
 
     // Simulation parameters
     bodies_count: usize,
@@ -278,7 +277,6 @@ impl SimulationCore {
             ships_trajectories: Vec::new(),
             ships_count: 0,
             ship_dt_by_sim_time: dt * 0.1, // Ships use 10x finer timestep by default
-            next_ship_id: 1000, // Start ship IDs from 1000 to avoid conflicts
             
             bodies_count,
             dt_by_sim_time: dt,
@@ -466,19 +464,10 @@ impl SimulationCore {
         None
     }
 
-    pub fn add_ship(&mut self, ship: Ship) -> u64 {
-        let ship_id = self.next_ship_id;
-        self.next_ship_id += 1;
-        
-        let mut new_ship = ship;
-        new_ship.id = ship_id;
-        new_ship.current_time = self.current_snapshot.time;
-        
-        self.ships.push(new_ship);
+    pub fn add_ship(&mut self, ship: Ship)  {
+        self.ships.push(ship);
         self.ships_trajectories.push(JointTrajectoryForSingleBody::new());
         self.ships_count += 1;
-        
-        ship_id
     }
 
     pub fn remove_ship(&mut self, id: u64) -> bool {
