@@ -3,13 +3,46 @@ use super::physics::{Body, Ship, SimulationCore};
 use std::slice;
 use std::panic::AssertUnwindSafe;
 
-/// C-compatible vector struct for FFI.
-/// Now derives Copy and Clone to allow easy copying across the FFI boundary.
+// # N-Body Gravitational Simulation Library - FFI Interface
+// 
+// This library provides a high-performance N-body gravitational simulation with ship integration.
+// It supports both massive celestial bodies (planets, stars) and lightweight ships that are
+// affected by gravity but don't contribute to the gravitational field.
+// 
+// ## Unit System
+// - **Distance**: Astronomical Units (AU) - 1 AU ≈ 149.6 million km (Earth-Sun distance)
+// - **Mass**: Solar Masses - 1 solar mass ≈ 1.989 × 10^30 kg (Mass of the Sun)
+// - **Time**: Simulation Time Units - 1 sim_time = 1/(2π) years ≈ 58.13 days
+// - **Velocity**: AU per sim_time
+// - **Gravitational Constant**: G = 1.0 (normalized for the above units)
+// 
+// ## Integration System
+// - **Celestial Bodies**: Use configurable timestep (typically 0.01 to 0.1 sim_time)
+// - **Ships**: Use finer timestep (default: 10x smaller than celestial bodies)
+// - **Synchronization**: Ships advance multiple sub-steps within each celestial timestep
+// 
+// ## Memory Management
+// - **Simulation Instance**: Created with `simulation_create()`, must be destroyed with `simulation_destroy()`
+// - **Output Buffers**: Must be pre-allocated by caller, library only writes to provided buffers
+// - **Thread Safety**: Functions are NOT thread-safe, use external synchronization if needed
+// 
+// ## Error Handling
+// - Functions return 0 on failure, positive values on success
+// - All functions include panic safety - panics are caught and converted to error returns
+// - Check return values: 0 = failure, >0 = success or count
+
+/// C-compatible 3D vector structure for position and velocity data exchange.
+/// 
+/// This structure uses 64-bit floating point precision and is compatible with most
+/// C/C# vector types. All components use the simulation's unit system.
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct FfiVec3 {
+    /// X component (AU for position, AU/sim_time for velocity)
     pub x: f64,
+    /// Y component (AU for position, AU/sim_time for velocity)
     pub y: f64,
+    /// Z component (AU for position, AU/sim_time for velocity)
     pub z: f64,
 }
 
@@ -25,13 +58,20 @@ impl From<FfiVec3> for DVec3 {
     }
 }
 
-/// Initial state for a body, passed from C# to Rust.
+/// C-compatible structure representing a celestial body or ship's initial state.
+/// 
+/// Used for both celestial body initialization and ship creation. The simulation
+/// will assign appropriate behavior based on how this structure is used.
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct FfiBody {
+    /// Initial position in 3D space (AU)
     pub position: FfiVec3,
+    /// Initial velocity vector (AU/sim_time)
     pub velocity: FfiVec3,
+    /// Mass in solar masses. For ships, this affects gravitational attraction but ships don't emit gravity
     pub mass: f64,
+    /// Unique identifier. For celestial bodies: any value. For ships: will be reassigned by simulation
     pub id: u64,
 }
 
@@ -64,7 +104,7 @@ impl From<FfiBody> for Ship {
             velocity_by_au_per_sim_time: b.velocity.into(),
             mass_by_solar_mass: b.mass,
             id: b.id,
-            current_time: 0.0, // Will be set by the simulation
+            current_time: 0.0, // Will be initialized by the simulation
         }
     }
 }
@@ -80,24 +120,54 @@ impl From<Ship> for FfiBody {
     }
 }
 
-/// Creates a new simulation instance.
-///
-/// # Safety
-/// - `bodies_ptr` must be a valid pointer to an array of `FfiBody` structs
-/// - The array must contain exactly `bodies_count` valid elements
-/// - The caller is responsible for ensuring the array remains valid during this call
-///
-/// # Arguments
-/// * `bodies_ptr`: A pointer to an array of initial body states.
-/// * `bodies_count`: The number of bodies in the array.
-/// * `dt`: The time step for each simulation tick.
-/// * `min_dist_sq`: The minimum distance squared for gravity calculations.
-///
-/// # Returns
-/// A pointer to the created `SimulationCore` instance, or a null pointer if:
-/// - The input parameters are invalid
-/// - Memory allocation fails
-/// - The simulation creation fails
+/// Creates a new N-body gravitational simulation instance.
+/// 
+/// This function initializes the simulation core with the provided celestial bodies.
+/// Ships can be added later using `simulation_add_ship()`. The simulation starts
+/// at time t=0.0 with all bodies at their initial positions and velocities.
+/// 
+/// ## Parameters
+/// * `bodies_ptr`: Pointer to array of celestial body initial states (planets, stars, etc.)
+/// * `bodies_count`: Number of bodies in the array (must be > 0)
+/// * `dt`: Integration timestep for celestial bodies in sim_time units
+///   - Typical values: 0.01 to 0.1 sim_time
+///   - Smaller values = higher accuracy but slower computation
+///   - Larger values = faster computation but potential instability
+/// * `min_dist_sq`: Minimum distance squared for gravity calculations (AU²)
+///   - Prevents numerical instability when bodies get very close
+///   - Typical value: 1e-6 to 1e-3 AU² (0.001 to 1 million km²)
+/// 
+/// ## Returns
+/// * **Success**: Non-null pointer to simulation instance
+/// * **Failure**: Null pointer if:
+///   - `bodies_ptr` is null
+///   - `bodies_count` is 0
+///   - Memory allocation fails
+///   - Internal initialization fails
+/// 
+/// ## Memory Management
+/// The returned pointer must be freed using `simulation_destroy()` exactly once.
+/// Do not use the pointer after calling `simulation_destroy()`.
+/// 
+/// ## Example Usage
+/// ```c
+/// FfiBody bodies[2];
+/// // Initialize Sun at origin
+/// bodies[0] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1};
+/// // Initialize Earth at 1 AU with orbital velocity
+/// bodies[1] = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 3.003e-6, 2};
+/// 
+/// SimulationCore* sim = simulation_create(bodies, 2, 0.01, 1e-6);
+/// if (sim == nullptr) {
+///     // Handle creation failure
+/// }
+/// ```
+/// 
+/// ## Safety Requirements
+/// * `bodies_ptr` must point to valid array of `FfiBody` structs
+/// * Array must contain exactly `bodies_count` elements
+/// * Array must remain valid during this function call
+/// * Caller owns the input array (no memory transfer to library)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn simulation_create(
     bodies_ptr: *const FfiBody,
@@ -137,12 +207,29 @@ pub unsafe extern "C" fn simulation_create(
     }
 }
 
-/// Destroys the simulation instance and frees its memory.
-///
-/// # Safety
-/// - `sim_ptr` must be a valid pointer returned by `simulation_create`, or null
-/// - The pointer must not be used after calling this function
-/// - This function must be called exactly once for each simulation instance
+/// Destroys a simulation instance and releases all associated memory.
+/// 
+/// This function safely deallocates the simulation and all its internal data structures
+/// including celestial body trajectories, ship trajectories, and working memory buffers.
+/// 
+/// ## Parameters
+/// * `sim_ptr`: Pointer to simulation instance returned by `simulation_create()`
+///   - Can be null (function will safely do nothing)
+///   - Must not be used after this call
+///   - Must be called exactly once per simulation instance
+/// 
+/// ## Safety Requirements
+/// * Pointer must be either null or valid pointer from `simulation_create()`
+/// * No other threads should be accessing the simulation during destruction
+/// * All references to trajectories and simulation data become invalid
+/// 
+/// ## Example Usage
+/// ```c
+/// SimulationCore* sim = simulation_create(bodies, count, dt, min_dist);
+/// // ... use simulation ...
+/// simulation_destroy(sim);
+/// sim = nullptr; // Good practice to prevent accidental reuse
+/// ```
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn simulation_destroy(sim_ptr: *mut SimulationCore) {
     if !sim_ptr.is_null() {
@@ -152,12 +239,50 @@ pub unsafe extern "C" fn simulation_destroy(sim_ptr: *mut SimulationCore) {
     }
 }
 
-/// Commands the simulation to calculate the trajectory up to a target time `t_target`.
-/// This affects both celestial bodies and ships.
-///
-/// # Safety
-/// - `sim_ptr` must be a valid pointer returned by `simulation_create`
-/// - The simulation instance must not be destroyed before this call completes
+/// Advances the simulation to compute trajectories up to the specified target time.
+/// 
+/// This function performs numerical integration for both celestial bodies and ships
+/// until sufficient trajectory data exists to answer queries up to `t_target`.
+/// The function automatically manages the dual-timestep system where ships are
+/// integrated with finer timesteps than celestial bodies.
+/// 
+/// ## Integration Process
+/// 1. **Celestial Bodies**: Advanced using the timestep specified in `simulation_create()`
+/// 2. **Ships**: Advanced using a finer timestep (typically 10x smaller)
+/// 3. **Synchronization**: Ship integration is sub-stepped within celestial timesteps
+/// 4. **Trajectory Storage**: Cubic Hermite interpolation segments are generated
+/// 5. **Memory Management**: Old trajectory segments are automatically forgotten
+/// 
+/// ## Parameters
+/// * `sim_ptr`: Valid simulation instance pointer
+/// * `t_target`: Target time to advance simulation to (in sim_time units)
+///   - Must be ≥ current simulation time
+///   - Can be arbitrarily far in the future (limited by computation time)
+///   - Computation time scales roughly linearly with time advancement
+/// 
+/// ## Performance Characteristics
+/// * **Computational Complexity**: O(N²×T) where N=body count, T=time advancement
+/// * **Memory Usage**: Grows with trajectory length (auto-managed)
+/// * **Thread Safety**: NOT thread-safe, use external synchronization
+/// 
+/// ## Safety Requirements
+/// * `sim_ptr` must be valid simulation instance
+/// * Simulation must not be destroyed during this call
+/// * Function may take significant time for large advances
+/// 
+/// ## Example Usage
+/// ```c
+/// // Advance simulation to 1 sim_time unit (about 58 days)
+/// simulation_prolong_all_trajectory(sim, 1.0);
+/// 
+/// // Now can query positions/velocities for any time t where 0 ≤ t ≤ 1.0
+/// simulation_get_all_celestials_positions_at_time(sim, 0.5, positions, count);
+/// ```
+/// 
+/// ## Error Handling
+/// * Function includes panic safety - any internal errors are caught
+/// * No return value - errors are logged to stderr
+/// * Simulation remains in consistent state even if advancement fails
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn simulation_prolong_all_trajectory(sim_ptr: *mut SimulationCore, t_target: f64) {
     if sim_ptr.is_null() {
@@ -181,12 +306,72 @@ pub unsafe extern "C" fn simulation_prolong_all_trajectory(sim_ptr: *mut Simulat
     }
 }
 
-/// Queries positions of all celestial bodies at a specific time.
+/// Queries the positions of all celestial bodies at a specific time.
 /// 
-/// # Safety
-/// - `sim_ptr` must be a valid pointer returned by `simulation_create`
-/// - `out_positions` must be a valid pointer to an array with at least `buffer_capacity` elements
-/// - The output buffer must remain valid during this call
+/// This function uses cubic Hermite interpolation to compute smooth positions
+/// between integration timesteps. The interpolation provides C¹ continuity
+/// (continuous position and velocity) for high-quality trajectory reconstruction.
+/// 
+/// ## Parameters
+/// * `sim_ptr`: Valid simulation instance pointer
+/// * `t`: Query time in sim_time units
+///   - Must be within the computed trajectory range
+///   - Use `simulation_prolong_all_trajectory()` to ensure coverage
+/// * `out_positions`: Pre-allocated array to receive position data
+///   - Must have space for at least `buffer_capacity` FfiVec3 elements
+///   - Positions are returned in same order as initial body array
+/// * `buffer_capacity`: Size of the output buffer (number of FfiVec3 elements)
+///   - Should typically equal the number of celestial bodies
+///   - Function will not write beyond this limit
+/// 
+/// ## Returns
+/// * **Success**: Number of positions written to output buffer (0 to buffer_capacity)
+/// * **Failure**: 0 if:
+///   - Invalid parameters (null pointers, zero capacity)
+///   - Query time outside available trajectory range
+///   - Internal computation error
+/// 
+/// ## Trajectory Coverage
+/// The function can only return data for times where trajectory data exists:
+/// * **Minimum Time**: Usually 0.0 (simulation start time)
+/// * **Maximum Time**: Depends on previous calls to `simulation_prolong_all_trajectory()`
+/// * **Coverage Check**: Return value of 0 indicates insufficient trajectory data
+/// 
+/// ## Memory Layout
+/// Output positions are written sequentially:
+/// ```
+/// out_positions[0] = Body 0 position at time t
+/// out_positions[1] = Body 1 position at time t
+/// ...
+/// out_positions[n-1] = Body n-1 position at time t
+/// ```
+/// 
+/// ## Safety Requirements
+/// * `sim_ptr` must be valid simulation instance
+/// * `out_positions` must point to valid array with at least `buffer_capacity` elements
+/// * Output buffer must remain valid during function execution
+/// * Caller is responsible for buffer allocation and deallocation
+/// 
+/// ## Example Usage
+/// ```c
+/// const size_t num_bodies = 10;
+/// FfiVec3 positions[num_bodies];
+/// 
+/// // Query positions at t = 0.5 sim_time units
+/// uint64_t result = simulation_get_all_celestials_positions_at_time(
+///     sim, 0.5, positions, num_bodies);
+/// 
+/// if (result == num_bodies) {
+///     // Successfully got all positions
+///     for (size_t i = 0; i < num_bodies; i++) {
+///         printf("Body %zu: (%.3f, %.3f, %.3f) AU\n", 
+///                i, positions[i].x, positions[i].y, positions[i].z);
+///     }
+/// } else if (result == 0) {
+///     // No trajectory data available for this time
+///     printf("Need to advance simulation further\n");
+/// }
+/// ```
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn simulation_get_all_celestials_positions_at_time(
     sim_ptr: *const SimulationCore,
@@ -237,11 +422,62 @@ pub unsafe extern "C" fn simulation_get_all_celestials_positions_at_time(
 
 /// Queries both positions and velocities of all celestial bodies at a specific time.
 /// 
-/// # Safety
-/// - `sim_ptr` must be a valid pointer returned by `simulation_create`
-/// - `out_positions` must be a valid pointer to an array with at least `buffer_capacity` elements
-/// - `out_velocities` must be a valid pointer to an array with at least `buffer_capacity` elements
-/// - Both output buffers must remain valid during this call
+/// This function provides complete kinematic state information using the same
+/// cubic Hermite interpolation as position-only queries. Velocities are computed
+/// analytically from the interpolation polynomials for maximum accuracy.
+/// 
+/// ## Parameters
+/// * `sim_ptr`: Valid simulation instance pointer
+/// * `t`: Query time in sim_time units
+/// * `out_positions`: Pre-allocated array for position data (AU)
+/// * `out_velocities`: Pre-allocated array for velocity data (AU/sim_time)
+/// * `buffer_capacity`: Size of both output buffers (number of FfiVec3 elements)
+///   - Both buffers must have identical capacity
+///   - Should typically equal number of celestial bodies
+/// 
+/// ## Returns
+/// * **Success**: Number of position/velocity pairs written (0 to buffer_capacity)
+/// * **Failure**: 0 if:
+///   - Invalid parameters (null pointers, zero capacity)
+///   - Query time outside trajectory range
+///   - Internal computation error
+/// 
+/// ## Output Data Correspondence
+/// For each body i, the following relationship holds:
+/// ```
+/// out_positions[i] ↔ out_velocities[i] (same body at same time)
+/// ```
+/// 
+/// ## Velocity Interpretation
+/// Velocities are instantaneous velocities at the exact query time:
+/// * **Units**: AU per sim_time (≈ 2.57 AU/year ≈ 12.8 km/s per unit)
+/// * **Reference Frame**: Same inertial frame as positions
+/// * **Accuracy**: Analytical derivatives ensure velocity accuracy matches position accuracy
+/// 
+/// ## Safety Requirements
+/// * Both output buffers must be independently allocated with sufficient space
+/// * No aliasing between position and velocity buffers
+/// * Buffers must remain valid during entire function execution
+/// 
+/// ## Example Usage
+/// ```c
+/// const size_t num_bodies = 5;
+/// FfiVec3 positions[num_bodies];
+/// FfiVec3 velocities[num_bodies];
+/// 
+/// uint64_t result = simulation_get_all_celestials_positions_and_velocities_at_time(
+///     sim, 1.0, positions, velocities, num_bodies);
+/// 
+/// if (result == num_bodies) {
+///     for (size_t i = 0; i < num_bodies; i++) {
+///         double speed = sqrt(velocities[i].x * velocities[i].x + 
+///                           velocities[i].y * velocities[i].y + 
+///                           velocities[i].z * velocities[i].z);
+///         printf("Body %zu: pos=(%.3f,%.3f,%.3f) AU, speed=%.3f AU/sim_time\n",
+///                i, positions[i].x, positions[i].y, positions[i].z, speed);
+///     }
+/// }
+/// ```
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn simulation_get_all_celestials_positions_and_velocities_at_time(
     sim_ptr: *const SimulationCore,
@@ -295,17 +531,71 @@ pub unsafe extern "C" fn simulation_get_all_celestials_positions_and_velocities_
     write_count as u64
 }
 
-/// Adds a new ship to the simulation.
-///
-/// # Safety
-/// - `sim_ptr` must be a valid pointer returned by `simulation_create`
+/// Adds a new ship to the simulation and returns its unique identifier.
 /// 
-/// # Arguments
-/// * `sim_ptr`: Pointer to simulation instance
-/// * `ship`: Initial ship state
-///
-/// # Returns
-/// The unique ID assigned to the ship, or 0 if the operation failed
+/// Ships are lightweight objects that experience gravitational forces from celestial
+/// bodies but do not contribute to the gravitational field themselves. This makes
+/// them ideal for spacecraft, probes, or other small objects whose mass is negligible
+/// compared to planets and stars.
+/// 
+/// ## Ship Physics Characteristics
+/// * **Gravitational Reception**: Ships feel gravity from all celestial bodies
+/// * **Gravitational Emission**: Ships do NOT affect other objects gravitationally
+/// * **Integration**: Ships use finer timesteps than celestial bodies (typically 10x)
+/// * **Trajectory Storage**: Ships maintain independent trajectory histories
+/// 
+/// ## Parameters
+/// * `sim_ptr`: Valid simulation instance pointer
+/// * `ship`: Initial ship state including position, velocity, and mass
+///   - **Position**: Starting location in AU relative to simulation origin
+///   - **Velocity**: Initial velocity in AU/sim_time
+///   - **Mass**: Ship mass in solar masses (affects gravitational attraction felt)
+///   - **ID**: Input ID is ignored; function assigns unique ID
+/// 
+/// ## Returns
+/// * **Success**: Unique ship ID (always ≥ 1000 to avoid conflicts with celestial body IDs)
+/// * **Failure**: 0 if:
+///   - Invalid simulation pointer
+///   - Memory allocation failure
+///   - Internal error during ship initialization
+/// 
+/// ## Ship ID Management
+/// * Ship IDs are automatically assigned starting from 1000
+/// * IDs are unique within the simulation lifetime
+/// * IDs are not reused even if ships are removed
+/// * Input ship.id value is ignored and overwritten
+/// 
+/// ## Integration Timing
+/// * Ships start integration from the current simulation time
+/// * If simulation hasn't been advanced, ships start at t=0.0
+/// * Ships automatically catch up to current simulation state
+/// 
+/// ## Memory and Performance Impact
+/// * Each ship adds minimal overhead to celestial body integration
+/// * Ship trajectory storage grows over time (auto-managed)
+/// * Integration cost scales linearly with number of ships
+/// 
+/// ## Safety Requirements
+/// * Simulation instance must remain valid for ship lifetime
+/// * Ship data is copied - input structure can be safely modified after call
+/// 
+/// ## Example Usage
+/// ```c
+/// // Create a ship starting at Earth's position with escape velocity
+/// FfiBody ship_data;
+/// ship_data.position = {1.0, 0.0, 0.0};           // 1 AU from origin
+/// ship_data.velocity = {0.0, 1.41, 0.0};          // Escape velocity
+/// ship_data.mass = 1e-12;                         // Small mass (1 microgram in solar masses)
+/// ship_data.id = 999;                             // Ignored - will be reassigned
+/// 
+/// uint64_t ship_id = simulation_add_ship(sim, ship_data);
+/// if (ship_id > 0) {
+///     printf("Ship created with ID: %llu\n", ship_id);
+///     // Use ship_id for future queries and operations
+/// } else {
+///     printf("Failed to create ship\n");
+/// }
+/// ```
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn simulation_add_ship(
     sim_ptr: *mut SimulationCore, 
@@ -335,17 +625,60 @@ pub unsafe extern "C" fn simulation_add_ship(
     }
 }
 
-/// Removes a ship from the simulation.
-///
-/// # Safety
-/// - `sim_ptr` must be a valid pointer returned by `simulation_create`
+/// Removes a ship from the simulation by its unique identifier.
 /// 
-/// # Arguments
-/// * `sim_ptr`: Pointer to simulation instance
-/// * `ship_id`: ID of the ship to remove
-///
-/// # Returns
-/// 1 if the ship was successfully removed, 0 if the ship was not found or an error occurred
+/// This function completely removes a ship and all its associated trajectory data
+/// from the simulation. The ship will no longer participate in integration and
+/// its ID becomes invalid for future operations.
+/// 
+/// ## Parameters
+/// * `sim_ptr`: Valid simulation instance pointer
+/// * `ship_id`: Unique ship identifier returned by `simulation_add_ship()`
+///   - Must be a valid, existing ship ID
+///   - IDs of removed ships cannot be reused
+/// 
+/// ## Returns
+/// * **Success**: 1 if ship was found and successfully removed
+/// * **Failure**: 0 if:
+///   - Invalid simulation pointer
+///   - Ship ID not found in simulation
+///   - Internal error during removal
+/// 
+/// ## Effects of Removal
+/// * **Trajectory Data**: All trajectory history for the ship is deleted
+/// * **Memory**: Ship's allocated memory is immediately freed
+/// * **Future Queries**: Ship ID becomes invalid for all query functions
+/// * **Integration**: Ship no longer participates in future integration steps
+/// 
+/// ## Safety Considerations
+/// * **Immediate Effect**: Removal takes effect immediately
+/// * **Outstanding Queries**: Any pending queries with removed ship ID will fail
+/// * **ID Reuse**: Ship IDs are never reused within a simulation lifetime
+/// 
+/// ## Performance Impact
+/// * **Memory**: Immediate memory reduction (trajectory data freed)
+/// * **Integration**: Reduced computational cost for future advances
+/// * **Operation Cost**: O(N) where N is number of ships (due to ID search)
+/// 
+/// ## Example Usage
+/// ```c
+/// // Add a ship
+/// uint64_t ship_id = simulation_add_ship(sim, ship_data);
+/// 
+/// // Use ship for some time...
+/// simulation_prolong_all_trajectory(sim, 10.0);
+/// // Query ship positions, etc.
+/// 
+/// // Remove ship when no longer needed
+/// uint32_t result = simulation_remove_ship(sim, ship_id);
+/// if (result == 1) {
+///     printf("Ship %llu successfully removed\n", ship_id);
+/// } else {
+///     printf("Failed to remove ship %llu (not found)\n", ship_id);
+/// }
+/// 
+/// // ship_id is now invalid for future operations
+/// ```
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn simulation_remove_ship(
     sim_ptr: *mut SimulationCore, 
@@ -372,185 +705,4 @@ pub unsafe extern "C" fn simulation_remove_ship(
             0
         }
     }
-}
-
-/// Gets the current number of ships in the simulation.
-///
-/// # Safety
-/// - `sim_ptr` must be a valid pointer returned by `simulation_create`
-///
-/// # Returns
-/// The number of ships currently in the simulation, or 0 if an error occurred
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn simulation_get_ship_count(sim_ptr: *const SimulationCore) -> u32 {
-    if sim_ptr.is_null() {
-        return 0;
-    }
-    
-    match unsafe { sim_ptr.as_ref() } {
-        Some(sim) => sim.get_ship_count() as u32,
-        None => {
-            eprintln!("simulation_get_ship_count: Invalid simulation pointer");
-            0
-        }
-    }
-}
-
-/// Queries the position and velocity of a specific ship at a given time.
-///
-/// # Safety
-/// - `sim_ptr` must be a valid pointer returned by `simulation_create`
-/// - `out_position` must be a valid pointer to an `FfiVec3` struct
-/// - `out_velocity` must be a valid pointer to an `FfiVec3` struct
-/// 
-/// # Arguments
-/// * `sim_ptr`: Pointer to simulation instance
-/// * `ship_id`: ID of the ship to query
-/// * `t`: Query time
-/// * `out_position`: Pointer to output position
-/// * `out_velocity`: Pointer to output velocity
-///
-/// # Returns
-/// 1 if the query was successful, 0 if the ship was not found, time is out of range, or an error occurred
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn simulation_get_single_ship_position_and_velocity_at_time(
-    sim_ptr: *const SimulationCore,
-    ship_id: u64,
-    t: f64,
-    out_position: *mut FfiVec3,
-    out_velocity: *mut FfiVec3,
-) -> u32 {
-    if sim_ptr.is_null() || out_position.is_null() || out_velocity.is_null() {
-        return 0;
-    }
-    
-    let sim = match unsafe { sim_ptr.as_ref() } {
-        Some(s) => s,
-        None => {
-            eprintln!("simulation_get_single_ship_position_and_velocity_at_time: Invalid simulation pointer");
-            return 0;
-        }
-    };
-    
-    let result = std::panic::catch_unwind(|| {
-        sim.get_single_ship_position_and_velocity_state(t, ship_id)
-    });
-    
-    let (position, velocity) = match result {
-        Ok(Some((pos, vel))) => (pos, vel),
-        Ok(None) => {
-            // Ship not found or query time is outside simulated range
-            return 0;
-        },
-        Err(_) => {
-            eprintln!("simulation_get_single_ship_position_and_velocity_at_time: Panic occurred during query");
-            return 0;
-        }
-    };
-    
-    unsafe {
-        *out_position = position.into();
-        *out_velocity = velocity.into();
-    }
-    
-    1
-}
-
-/// Queries positions and velocities of all ships at a specific time.
-///
-/// # Safety
-/// - `sim_ptr` must be a valid pointer returned by `simulation_create`
-/// - `out_positions` must be a valid pointer to an array with at least `buffer_capacity` elements
-/// - `out_velocities` must be a valid pointer to an array with at least `buffer_capacity` elements
-/// - `out_ship_ids` must be a valid pointer to an array with at least `buffer_capacity` elements (optional, can be null)
-/// - All output buffers must remain valid during this call
-///
-/// # Arguments
-/// * `sim_ptr`: Pointer to simulation instance
-/// * `t`: Query time
-/// * `out_positions`: Pre-allocated buffer for position results
-/// * `out_velocities`: Pre-allocated buffer for velocity results
-/// * `out_ship_ids`: Pre-allocated buffer for ship IDs (can be null if not needed)
-/// * `buffer_capacity`: Size of all output buffers
-///
-/// # Returns
-/// The number of ships with successful queries written to the output buffers.
-/// Returns 0 if:
-/// - Invalid parameters
-/// - Query time is outside the simulated range for all ships
-/// - An error occurs during calculation
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn simulation_get_all_ships_positions_and_velocities_at_time(
-    sim_ptr: *const SimulationCore,
-    t: f64,
-    out_positions: *mut FfiVec3,
-    out_velocities: *mut FfiVec3,
-    out_ship_ids: *mut u64, // Can be null if IDs are not needed
-    buffer_capacity: usize,
-) -> u64 {
-    if sim_ptr.is_null() || out_positions.is_null() || out_velocities.is_null() || buffer_capacity == 0 {
-        return 0;
-    }
-    
-    let sim = match unsafe { sim_ptr.as_ref() } {
-        Some(s) => s,
-        None => {
-            eprintln!("simulation_get_all_ships_positions_and_velocities_at_time: Invalid simulation pointer");
-            return 0;
-        }
-    };
-    
-    let result = std::panic::catch_unwind(|| {
-        // Query all ships at once using the new method
-        let ship_results = sim.get_all_ships_positions_and_velocities_at_time(t);
-        
-        let mut positions: Vec<DVec3> = Vec::new();
-        let mut velocities: Vec<DVec3> = Vec::new();
-        let mut ship_ids: Vec<u64> = Vec::new();
-        
-        // Collect successful queries
-        for (ship_id, result) in ship_results {
-            if let Some((position, velocity)) = result {
-                positions.push(position);
-                velocities.push(velocity);
-                ship_ids.push(ship_id);
-            }
-        }
-        
-        (positions, velocities, ship_ids)
-    });
-    
-    let (positions, velocities, ship_ids) = match result {
-        Ok(data) => data,
-        Err(_) => {
-            eprintln!("simulation_get_all_ships_positions_and_velocities_at_time: Panic occurred during query");
-            return 0;
-        }
-    };
-    
-    let write_count = positions.len().min(buffer_capacity);
-    let positions_slice = unsafe { 
-        slice::from_raw_parts_mut(out_positions, write_count) 
-    };
-    let velocities_slice = unsafe { 
-        slice::from_raw_parts_mut(out_velocities, write_count) 
-    };
-    
-    // Copy position and velocity data
-    for i in 0..write_count {
-        positions_slice[i] = positions[i].into();
-        velocities_slice[i] = velocities[i].into();
-    }
-    
-    // Copy ship IDs if requested
-    if !out_ship_ids.is_null() {
-        let ship_ids_slice = unsafe { 
-            slice::from_raw_parts_mut(out_ship_ids, write_count) 
-        };
-        for i in 0..write_count {
-            ship_ids_slice[i] = ship_ids[i];
-        }
-    }
-    
-    write_count as u64
 }
