@@ -25,10 +25,10 @@ public class SimulationManager : MonoBehaviour
     #region Visualization Constants
     [Header("Visualization")]
     [Tooltip("世界單位與天文單位 (AU) 的比例。1 表示 1 Unity 單位 = 1 AU。")]
-    public float worldScale = 1f;
+    public float worldScale = 10f;
 
     [Tooltip("將天體半徑 (公里) 縮放到可視大小的比例因子。")]
-    public float visualRadiusScale = 10f;
+    public float visualRadiusScale = 1f;
     #endregion
 
     #region Time Control
@@ -36,13 +36,7 @@ public class SimulationManager : MonoBehaviour
     [Tooltip("時間流逝的倍率。1.0 表示真實時間，100.0 表示 100 倍速。")]
     [Range(0f, 100000f)]
     public float timeScale = 1.0f;
-
-    [Tooltip("需要預先計算的軌道時長（模擬時間單位）。當前時間與已計算軌道末端的距離小於此值時，將觸發新的計算。")]
-    public double prolongLookahead_simTime = 10.0; // Corresponds to about 1.6 years
-
-    [Tooltip("每次延長軌道時，要計算的時長（模擬時間單位）。")]
-    public double dt_by_sim_time = 0.01; // 1 days approximately 
-
+    public double dt_by_sim_time = 0.01721420632; // 1 day approximately 
     public double minDistanceAuSquared = 1e-10; // Minimum distance squared for gravitational calculations, in AU²
     #endregion
 
@@ -69,7 +63,7 @@ public class SimulationManager : MonoBehaviour
 
     [DllImport(DllName)]
     private static extern IntPtr simulation_create(FfiBody[] bodies, ulong len, double dt, double min_dist_sq);
-   
+
     [DllImport(DllName)]
     private static extern void simulation_destroy(IntPtr simPtr);
 
@@ -87,14 +81,20 @@ public class SimulationManager : MonoBehaviour
     private FfiVec3[] positions_from_ffi;
 
     public double current_gametime_by_sim_time = 0.0;
-    public double current_gametime_by_second=0.0;
-    private double latestSimulatedTime = 0.0;
+    public double current_gametime_by_second = 0.0;
+    public double furthest_predict_time_by_sim_time = 0.0;
+    public double prolong_day_count = 100.0;
+
+    // 實際的未來長度->prolong_day_count 決定
+    // 實際的過去長度->根據未來長度 dt長度 還有多項式的最大段數限制間接決定
+    // 渲染的未來 過去長度->在orbitmanager手動調整
+
     #endregion
 
 
     void Start()
     {
-      
+
 
         if (data == null)
         {
@@ -104,7 +104,8 @@ public class SimulationManager : MonoBehaviour
         InitializeSimulation();
     }
 
-    void FixedUpdate(){
+    void FixedUpdate()
+    {
         current_gametime_by_second += Time.fixedDeltaTime * timeScale;
         // if timescale =1 , than the time flow in the unity scene should be one second by one second
         current_gametime_by_sim_time = current_gametime_by_second / SECONDS_PER_YEAR * SIM_TIME_UNITS_PER_YEAR;
@@ -122,16 +123,13 @@ public class SimulationManager : MonoBehaviour
         // 3. Get the interpolated positions for the current game time
         ulong positions_count = simulation_get_positions_at_time(simulationPtr, current_gametime_by_sim_time, positions_from_ffi, (ulong)positions_from_ffi.Length);
 
-        // 4. Update the GameObjects in the scene if we got valid data
-        if (positions_count > 0)
-        {
-            UpdateGameObjects();
-            // Debug.Log($"update game objects");
 
-        }else{
-            simulation_prolong_trajectory(simulationPtr, current_gametime_by_sim_time + 20*dt_by_sim_time);
-            Debug.Log($"ask prolong to {current_gametime_by_sim_time + 20*dt_by_sim_time:F8} sim time units");
-        }
+        UpdateGameObjects();
+
+        furthest_predict_time_by_sim_time = current_gametime_by_sim_time + prolong_day_count * dt_by_sim_time;
+        simulation_prolong_trajectory(simulationPtr, furthest_predict_time_by_sim_time);
+        Debug.Log($"ask prolong to {furthest_predict_time_by_sim_time:F8} sim time units");
+
     }
 
     void OnDestroy()
@@ -146,7 +144,7 @@ public class SimulationManager : MonoBehaviour
 
     private void InitializeSimulation()
     {
- 
+
         var initialBodies = data.bodies.Select(b =>
         {
             double vel_x = b.initialVelocity_au_per_day.x / SIM_TIME_UNITS_PER_DAY;
@@ -180,12 +178,12 @@ public class SimulationManager : MonoBehaviour
         Debug.Log($"Rust simulation created. Pointer: {simulationPtr}, Bodies: {bodyCount}, dt (sim units): {dt_by_sim_time:G4}");
 
         // --- 3. Initial Trajectory Calculation ---
-        simulation_prolong_trajectory(simulationPtr, 20*dt_by_sim_time);
-        Debug.Log($"ask prolong to {20*dt_by_sim_time:F8} sim time units");
+        simulation_prolong_trajectory(simulationPtr, prolong_day_count* dt_by_sim_time);
+        Debug.Log($"ask prolong to {prolong_day_count * dt_by_sim_time:F8} sim time units");
 
 
 
-                // --- 4. Prepare Unity Visualization ---
+        // --- 4. Prepare Unity Visualization ---
         bodyGameObjects = new List<GameObject>((int)bodyCount);
         positions_from_ffi = new FfiVec3[bodyCount];
 
@@ -227,7 +225,7 @@ public class SimulationManager : MonoBehaviour
         }
     }
 
- 
+
 
     private void UpdateGameObjects()
     {

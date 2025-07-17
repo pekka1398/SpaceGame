@@ -9,17 +9,17 @@ public class OrbitManager : MonoBehaviour
     [Header("Orbit Trail Settings")]
     [Tooltip("Length of past trajectory to show (in seconds)")]
     public float past_trajectory_length = 10000000f;
-    
+
     [Tooltip("Length of future trajectory to show (in seconds)")]
     public float future_trajectory_length = 10000000f;
-    
+
     [Header("Trail Appearance")]
     [Tooltip("Width of the trail lines")]
     public float lineWidth = 0.01f;
-    
+
     [Tooltip("Material for past trails (will be set to red if null)")]
     public Material pastTrailMaterial;
-    
+
     [Tooltip("Material for future trails (will be set to blue if null)")]
     public Material futureTrailMaterial;
 
@@ -30,7 +30,7 @@ public class OrbitManager : MonoBehaviour
     #region Constants
     private const double SIM_TIME_UNITS_PER_YEAR = 2.0 * Math.PI;
     private const double SECONDS_PER_YEAR = 31557600.0;
-    private const double SAMPLING_INTERVAL_SIM_TIME = 0.001; // Sample every 0.1 sim time units
+    private const double SAMPLING_INTERVAL_SIM_TIME = 0.001; // very dense sampling interval for trails
     #endregion
 
     #region FFI Imports
@@ -61,14 +61,14 @@ public class OrbitManager : MonoBehaviour
     {
         public Vector3 position;
         public double simTime;
-        
+
         public TrajectoryPoint(Vector3 pos, double time)
         {
             position = pos;
             simTime = time;
         }
     }
-    
+
     private class TrailData
     {
         public GameObject pastTrailObj;
@@ -89,7 +89,7 @@ public class OrbitManager : MonoBehaviour
             futurePoints = new List<TrajectoryPoint>();
             isInitialBuildComplete = false;
         }
-        
+
         // Helper methods to get Vector3 arrays for rendering
         public List<Vector3> GetPastPositions()
         {
@@ -100,7 +100,7 @@ public class OrbitManager : MonoBehaviour
             }
             return positions;
         }
-        
+
         public List<Vector3> GetFuturePositions()
         {
             var positions = new List<Vector3>(futurePoints.Count);
@@ -134,7 +134,7 @@ public class OrbitManager : MonoBehaviour
             return;
 
         double currentSimTime = simulationManager.current_gametime_by_sim_time;
-        
+
         // Update trails every frame now (since we made it efficient)
         UpdateAllTrails(currentSimTime);
         lastUpdateTime = currentSimTime;
@@ -187,7 +187,7 @@ public class OrbitManager : MonoBehaviour
         clr.lineWidth = lineWidth;
         clr.lineColor = color;
         clr.showLine = true;
-        
+
         if (material != null)
         {
             clr.lineMaterial = material;
@@ -210,7 +210,7 @@ public class OrbitManager : MonoBehaviour
                 // Incremental updates
                 UpdateTrailIncremental(trailData, currentSimTime);
             }
-            
+
             RefreshCustomRenderers(trailData);
         }
     }
@@ -218,10 +218,10 @@ public class OrbitManager : MonoBehaviour
     private void BuildCompleteTrail(TrailData trailData, double currentSimTime)
     {
         Debug.Log($"Building complete trail for {trailData.bodyName}");
-        
+
         // Build past trail
         BuildPastTrail(trailData, currentSimTime);
-        
+
         // Build future trail  
         BuildFutureTrail(trailData, currentSimTime);
     }
@@ -229,7 +229,7 @@ public class OrbitManager : MonoBehaviour
     private void BuildPastTrail(TrailData trailData, double currentSimTime)
     {
         trailData.pastPoints.Clear();
-        
+
         double pastLengthSimTime = SecondsToSimTime(past_trajectory_length);
         double startTime = Math.Max(0, currentSimTime - pastLengthSimTime);
 
@@ -250,7 +250,7 @@ public class OrbitManager : MonoBehaviour
     private void BuildFutureTrail(TrailData trailData, double currentSimTime)
     {
         trailData.futurePoints.Clear();
-        
+
         double futureLengthSimTime = SecondsToSimTime(future_trajectory_length);
         double endTime = currentSimTime + futureLengthSimTime;
 
@@ -272,13 +272,13 @@ public class OrbitManager : MonoBehaviour
     {
         // Zone 1: Extend past trail backwards from oldest point
         ExtendPastTrailBackwards(trailData, currentSimTime);
-        
+
         // Zone 2: Update current position and manage past/future boundary
         UpdateCurrentPosition(trailData, currentSimTime);
-        
+
         // Zone 3: Extend future trail forwards from furthest point
         ExtendFutureTrailForwards(trailData, currentSimTime);
-        
+
         // Clean up old points that exceed trail length limits
         CleanupOldPoints(trailData, currentSimTime);
     }
@@ -286,16 +286,16 @@ public class OrbitManager : MonoBehaviour
     private void ExtendPastTrailBackwards(TrailData trailData, double currentSimTime)
     {
         if (trailData.pastPoints.Count == 0) return;
-        
+
         // Find oldest time we currently have
         double oldestTime = trailData.pastPoints[0].simTime;
         double pastLimit = currentSimTime - SecondsToSimTime(past_trajectory_length);
-        
+
         // Query backwards until no more data or reach limit
         List<TrajectoryPoint> newOldPoints = new List<TrajectoryPoint>();
-        
-        for (double queryTime = oldestTime - SAMPLING_INTERVAL_SIM_TIME; 
-             queryTime >= pastLimit; 
+
+        for (double queryTime = oldestTime - SAMPLING_INTERVAL_SIM_TIME;
+             queryTime >= pastLimit;
              queryTime -= SAMPLING_INTERVAL_SIM_TIME)
         {
             if (SamplePositionAtTime(queryTime, trailData.bodyId, out Vector3 position))
@@ -307,7 +307,7 @@ public class OrbitManager : MonoBehaviour
                 break; // No more data available
             }
         }
-        
+
         // Add new old points to beginning of past trail
         trailData.pastPoints.InsertRange(0, newOldPoints);
     }
@@ -315,9 +315,9 @@ public class OrbitManager : MonoBehaviour
     private void UpdateCurrentPosition(TrailData trailData, double currentSimTime)
     {
         // Add current position to end of past trail if we don't have it yet
-        bool hasCurrentPosition = trailData.pastPoints.Count > 0 && 
+        bool hasCurrentPosition = trailData.pastPoints.Count > 0 &&
                                  Math.Abs(trailData.pastPoints[trailData.pastPoints.Count - 1].simTime - currentSimTime) < SAMPLING_INTERVAL_SIM_TIME * 0.5;
-        
+
         if (!hasCurrentPosition)
         {
             if (SamplePositionAtTime(currentSimTime, trailData.bodyId, out Vector3 currentPos))
@@ -325,7 +325,7 @@ public class OrbitManager : MonoBehaviour
                 trailData.pastPoints.Add(new TrajectoryPoint(currentPos, currentSimTime));
             }
         }
-        
+
         // Move points from future to past that are now in the past
         while (trailData.futurePoints.Count > 0 && trailData.futurePoints[0].simTime <= currentSimTime)
         {
@@ -343,12 +343,12 @@ public class OrbitManager : MonoBehaviour
         {
             furthestTime = trailData.futurePoints[trailData.futurePoints.Count - 1].simTime;
         }
-        
+
         double futureLimit = currentSimTime + SecondsToSimTime(future_trajectory_length);
-        
+
         // Query forwards until no more data or reach limit
-        for (double queryTime = furthestTime + SAMPLING_INTERVAL_SIM_TIME; 
-             queryTime <= futureLimit; 
+        for (double queryTime = furthestTime + SAMPLING_INTERVAL_SIM_TIME;
+             queryTime <= futureLimit;
              queryTime += SAMPLING_INTERVAL_SIM_TIME)
         {
             if (SamplePositionAtTime(queryTime, trailData.bodyId, out Vector3 position))
@@ -370,10 +370,10 @@ public class OrbitManager : MonoBehaviour
         {
             trailData.pastPoints.RemoveAt(0);
         }
-        
+
         // Remove future points that are too far
         double futureLimit = currentSimTime + SecondsToSimTime(future_trajectory_length);
-        while (trailData.futurePoints.Count > 0 && 
+        while (trailData.futurePoints.Count > 0 &&
                trailData.futurePoints[trailData.futurePoints.Count - 1].simTime > futureLimit)
         {
             trailData.futurePoints.RemoveAt(trailData.futurePoints.Count - 1);
@@ -391,7 +391,7 @@ public class OrbitManager : MonoBehaviour
 
         // Query positions from simulation
         ulong positionCount = simulation_get_positions_at_time(simPtr, simTime, queryPositions, (ulong)queryPositions.Length);
-        
+
         if (positionCount == 0)
             return false;
 
@@ -457,14 +457,14 @@ public class OrbitManager : MonoBehaviour
     private IntPtr GetSimulationPointer()
     {
         // Access private field using reflection
-        var field = typeof(SimulationManager).GetField("simulationPtr", 
+        var field = typeof(SimulationManager).GetField("simulationPtr",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        
+
         if (field != null)
         {
             return (IntPtr)field.GetValue(simulationManager);
         }
-        
+
         return IntPtr.Zero;
     }
 
