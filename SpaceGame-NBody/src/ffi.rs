@@ -79,7 +79,7 @@ pub struct FfiBody {
     pub velocity: FfiVec3,
     /// Mass in solar masses. For ships, this affects gravitational attraction but ships don't emit gravity
     pub mass: f64,
-    /// Unique identifier. For celestial bodies: any value. For ships: will be reassigned by simulation
+    /// Unique identifier. 
     pub id: u64,
 }
 
