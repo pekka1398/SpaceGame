@@ -276,8 +276,8 @@ impl SimulationCore {
             ships: Vec::new(),
             ships_trajectories: Vec::new(),
             ships_count: 0,
-            ship_dt_by_sim_time: dt * 0.1, // Ships use 10x finer timestep by default
-            
+            ship_dt_by_sim_time: dt , // Ships use 10x finer timestep by default
+        
             bodies_count,
             dt_by_sim_time: dt,
             farthest_time_period_by_sim_time: 100.0,
@@ -295,7 +295,7 @@ impl SimulationCore {
 
     // calling the function will let integrator advance repeatedly until
     // there are enough trajectory to cover the target time for query
-    pub fn prolong_future_trajectory(&mut self, t_target: f64) {
+    pub fn prolong_future_trajectory(&mut self, t_target: f64) -> f64 {
         const MAX_ITERATIONS: u32 = 100000; // Safety limit to prevent infinite loops
         let mut iteration_count = 0;
         
@@ -319,6 +319,7 @@ impl SimulationCore {
         }
         
         self.forget_past_trajectory();
+        self.joint_trajectories.t_latest
     }
 
     // advance a single step of integration for celestial bodies

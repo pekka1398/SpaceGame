@@ -292,24 +292,26 @@ pub unsafe extern "C" fn simulation_destroy(sim_ptr: *mut SimulationCore) {
 /// * No return value - errors are logged to stderr
 /// * Simulation remains in consistent state even if advancement fails
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn simulation_prolong_all_trajectory(sim_ptr: *mut SimulationCore, t_target: f64) {
+pub unsafe extern "C" fn simulation_prolong_all_trajectory(sim_ptr: *mut SimulationCore, t_target: f64) ->f64{
     if sim_ptr.is_null() {
-        return;
+        return 0.0;
     }
     
     match unsafe { sim_ptr.as_mut() } {
         Some(sim) => {
-            match std::panic::catch_unwind(AssertUnwindSafe(|| {
-                sim.prolong_future_trajectory(t_target)
-            })) {
-                Ok(_) => (),
-                Err(_) => {
-                    eprintln!("simulation_prolong_trajectory: Panic occurred during trajectory calculation");
-                }
-            }
+    //         match std::panic::catch_unwind(AssertUnwindSafe(|| {
+                let val = sim.prolong_future_trajectory(t_target);
+                val
+    //         })) {
+    //             Ok(_) => (),
+    //             Err(_) => {
+    //                 eprintln!("simulation_prolong_trajectory: Panic occurred during trajectory calculation");
+    //             }
+    //         }
         },
         None => {
-            eprintln!("simulation_prolong_trajectory: Invalid simulation pointer");
+            -1.0
+    //         eprintln!("simulation_prolong_trajectory: Invalid simulation pointer");
         }
     }
 }
@@ -388,14 +390,14 @@ pub unsafe extern "C" fn simulation_get_all_celestials_positions_at_time(
     buffer_capacity: usize,
 ) -> u64 {
     if sim_ptr.is_null() || out_positions.is_null() || buffer_capacity == 0 {
-        return 0;
+        return  0;
     }
     
     let sim = match unsafe { sim_ptr.as_ref() } {
         Some(s) => s,
         None => {
             eprintln!("simulation_get_all_celestials_positions_at_time: Invalid simulation pointer");
-            return 0;
+            return  0;
         }
     };
     
@@ -407,7 +409,7 @@ pub unsafe extern "C" fn simulation_get_all_celestials_positions_at_time(
         Ok(Some(pos)) => pos,
         Ok(None) => {
             // Query time is outside simulated range - this is normal, not an error
-            return 0;
+            return  0;
         },
         Err(_) => {
             eprintln!("simulation_get_all_celestials_positions_at_time: Panic occurred during position query");

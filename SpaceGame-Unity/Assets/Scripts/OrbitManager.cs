@@ -45,7 +45,7 @@ public class OrbitManager : MonoBehaviour
     }
 
     [DllImport(DllName)]
-    private static extern ulong simulation_get_positions_at_time(IntPtr simPtr, double t, [Out] FfiVec3[] out_positions, ulong len);
+    private static extern ulong simulation_get_all_celestials_positions_at_time(IntPtr simPtr, double t, [Out] FfiVec3[] out_positions, ulong len);
     #endregion
 
     #region Private Variables
@@ -390,7 +390,7 @@ public class OrbitManager : MonoBehaviour
             return false;
 
         // Query positions from simulation
-        ulong positionCount = simulation_get_positions_at_time(simPtr, simTime, queryPositions, (ulong)queryPositions.Length);
+        ulong positionCount = simulation_get_all_celestials_positions_at_time(simPtr, simTime, queryPositions, (ulong)queryPositions.Length);
 
         if (positionCount == 0)
             return false;

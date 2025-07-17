@@ -68,10 +68,10 @@ public class SimulationManager : MonoBehaviour
     private static extern void simulation_destroy(IntPtr simPtr);
 
     [DllImport(DllName)]
-    private static extern void simulation_prolong_trajectory(IntPtr simPtr, double t_target);
+    private static extern double simulation_prolong_all_trajectory(IntPtr simPtr, double t_target);
 
     [DllImport(DllName)]
-    private static extern ulong simulation_get_positions_at_time(IntPtr simPtr, double t, [Out] FfiVec3[] out_positions, ulong len);
+    private static extern ulong simulation_get_all_celestials_positions_at_time(IntPtr simPtr, double t, [Out] FfiVec3[] out_positions, ulong len);
     #endregion
 
     #region Runtime Variables
@@ -83,7 +83,7 @@ public class SimulationManager : MonoBehaviour
     public double current_gametime_by_sim_time = 0.0;
     public double current_gametime_by_second = 0.0;
     public double furthest_predict_time_by_sim_time = 0.0;
-    public double prolong_day_count = 100.0;
+    public double prolong_day_count = 10.0;
 
     // 實際的未來長度->prolong_day_count 決定
     // 實際的過去長度->根據未來長度 dt長度 還有多項式的最大段數限制間接決定
@@ -121,14 +121,16 @@ public class SimulationManager : MonoBehaviour
 
 
         // 3. Get the interpolated positions for the current game time
-        ulong positions_count = simulation_get_positions_at_time(simulationPtr, current_gametime_by_sim_time, positions_from_ffi, (ulong)positions_from_ffi.Length);
-
+        ulong positions_count = simulation_get_all_celestials_positions_at_time(simulationPtr, current_gametime_by_sim_time, positions_from_ffi, (ulong)positions_from_ffi.Length);
+        // Debug.Log(positions_from_ffi);
+        // Debug.Log((ulong)positions_from_ffi.Length);
 
         UpdateGameObjects();
 
         furthest_predict_time_by_sim_time = current_gametime_by_sim_time + prolong_day_count * dt_by_sim_time;
-        simulation_prolong_trajectory(simulationPtr, furthest_predict_time_by_sim_time);
-        Debug.Log($"ask prolong to {furthest_predict_time_by_sim_time:F8} sim time units");
+        simulation_prolong_all_trajectory(simulationPtr, furthest_predict_time_by_sim_time);
+        // Debug.Log(a);
+        // Debug.Log($"ask prolong to {furthest_predict_time_by_sim_time:F8} sim time units");
 
     }
 
@@ -178,9 +180,9 @@ public class SimulationManager : MonoBehaviour
         Debug.Log($"Rust simulation created. Pointer: {simulationPtr}, Bodies: {bodyCount}, dt (sim units): {dt_by_sim_time:G4}");
 
         // --- 3. Initial Trajectory Calculation ---
-        simulation_prolong_trajectory(simulationPtr, prolong_day_count* dt_by_sim_time);
-        Debug.Log($"ask prolong to {prolong_day_count * dt_by_sim_time:F8} sim time units");
-
+        simulation_prolong_all_trajectory(simulationPtr, prolong_day_count * dt_by_sim_time);
+        // Debug.Log($"ask prolong to {prolong_day_count * dt_by_sim_time:F8} sim time units");
+        
 
 
         // --- 4. Prepare Unity Visualization ---
