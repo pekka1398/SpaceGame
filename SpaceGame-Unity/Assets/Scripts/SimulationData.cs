@@ -8,12 +8,6 @@ using UnityEngine;
 [CreateAssetMenu(fileName = "SimulationData", menuName = "NBodySimulation/Simulation Data", order = 1)]
 public class SimulationData : ScriptableObject
 {
-    [Header("Simulation Parameters")]
-    [Tooltip("每個物理步驟的時間增量（單位：秒）")]
-    public double timeStep_seconds = 86400; // 預設為一天
-
-    [Tooltip("計算引力時的最小距離平方（單位：AU²）")]
-    public double minDistanceAuSquared = 1e-8;
 
     [Header("Celestial Bodies")]
     public List<BodyData> bodies;

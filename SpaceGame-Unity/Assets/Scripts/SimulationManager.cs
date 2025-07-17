@@ -42,6 +42,8 @@ public class SimulationManager : MonoBehaviour
 
     [Tooltip("每次延長軌道時，要計算的時長（模擬時間單位）。")]
     public double dt_by_sim_time = 0.01; // 1 days approximately 
+
+    public double minDistanceAuSquared = 1e-10; // Minimum distance squared for gravitational calculations, in AU²
     #endregion
 
     #region FFI Constants and Structs
@@ -166,7 +168,7 @@ public class SimulationManager : MonoBehaviour
             initialBodies,
             bodyCount,
             dt_by_sim_time,
-            data.minDistanceAuSquared
+            minDistanceAuSquared
         );
 
         if (simulationPtr == IntPtr.Zero)

@@ -1,7 +1,4 @@
 use glam::DVec3;
-use std::fs::OpenOptions;
-use std::io::Write;
-use nalgebra::DMatrix;
 
 
 
@@ -11,15 +8,7 @@ use nalgebra::DMatrix;
 
 // With G=1, Mass=Solar Masses, and Distance=AU, and Time=Sim_Time=1/2pi years, the force calculation is simplified.
 const G: f64 = 1.0;
-
-// max interpolation degree
-pub const MAX_TRAJECTORY_POLYNOMINAL_DEGREE: usize = 5; 
-// joint trajectory is made of many piecewise trajectory, this is the max number of piecewise trajectory
 pub const MAX_PIECEWISE_TRAJECTORY_COUNT: usize = 128;
-// this is the max number of snapshot buffer points, it is used to interpolate the trajectory
-pub const TRAJECTORY_BUFFER_POINTS: usize= 5; 
-
-
 
 // this is the body struct, it is used to store the body's position, velocity, acceleration, mass and id
 // used within the simulation core, should be convert when ffi call
@@ -46,107 +35,85 @@ impl Body {
 // a single part of a piecewise polynomial, t_start and t_end are the two tips of the polynomial
 // stroe all n bodies's position trajectory , so it is a 3n set of coefficients
 #[derive(Debug)]
-struct PiecewiseTrajectory {
-    pub coefficients:DMatrix<DVec3>,
+struct PiecewiseTrajectoryForSingleBody {
+    pub coefficients:  [DVec3; 4], // 4 coefficients for cubic polynomial
     pub t_start: f64,
     pub t_end: f64,
 }
 
-impl<> PiecewiseTrajectory{
-    // this is a piecewise polynominal, contains the position trajectory of all n bodies 
+impl PiecewiseTrajectoryForSingleBody {
+    // this is a piecewise polynominal, contains the position trajectory of all n bodies
     // for n body times 3 dimensions, total 3n set of coefficients
 
-    fn new(buffer: &SnapshotBuffer, bodies_count: usize) -> Self {
-        let mut coefficients = DMatrix::from_element(bodies_count, MAX_TRAJECTORY_POLYNOMINAL_DEGREE, DVec3::ZERO);
-        
-        for body_idx in 0..bodies_count {
-            let mut body_coeffs = [DVec3::ZERO;MAX_TRAJECTORY_POLYNOMINAL_DEGREE];
+    fn new(p0: DVec3, v0: DVec3, t0: f64, p1: DVec3, v1: DVec3, t1: f64) -> Self {
+        let mut coefficients = [DVec3::ZERO; 4];
 
-        // Hermite interpolation algorithm here ....
-            // Use cubic Hermite interpolation (3rd degree polynomial)
-            if buffer.len() > 1 {
-                let t0 = buffer.get(0).unwrap().time;
-                let t1 = buffer.get(buffer.len()-1).unwrap().time;
-                let p0 = buffer.get(0).unwrap().bodies[body_idx].position_by_au;
-                let p1 = buffer.get(buffer.len()-1).unwrap().bodies[body_idx].position_by_au;
-                let v0 = buffer.get(0).unwrap().bodies[body_idx].velocity_by_au_per_sim_time;
-                let v1 = buffer.get(buffer.len()-1).unwrap().bodies[body_idx].velocity_by_au_per_sim_time;
-                
-                let dt = t1 - t0;
-                if dt.abs() > 1e-9 { // Avoid division by zero
-                    // Hermite interpolation using normalized time s = (t - t0) / dt
-                    // p(s) = (2s³ - 3s² + 1)p0 + (s³ - 2s² + s)(dt*v0) + (-2s³ + 3s²)p1 + (s³ - s²)(dt*v1)
-                    
-                    // Convert to polynomial coefficients: p(t) = a0 + a1*t + a2*t² + a3*t³
-                    // where t is the actual time (not normalized)
-                    
-                    // a0 = p0 (constant term)
-                    body_coeffs[0] = p0;
-                    
-                    // a1 = v0 (linear term coefficient)
-                    body_coeffs[1] = v0;
-                    
-                    // a2 = 3(p1-p0)/dt² - 2v0/dt - v1/dt (quadratic term)
-                    body_coeffs[2] = (3.0 * (p1 - p0) / (dt * dt)) - (2.0 * v0 / dt) - (v1 / dt);
-                    
-                    // a3 = 2(p0-p1)/dt³ + (v0+v1)/dt² (cubic term)
-                    body_coeffs[3] = (2.0 * (p0 - p1) / (dt * dt * dt)) + ((v0 + v1) / (dt * dt));
-                }
-            }
-        // Hermite interpolation algorithm end
-
-            for coeff_idx in 0..MAX_TRAJECTORY_POLYNOMINAL_DEGREE {
-                coefficients[(body_idx, coeff_idx)] = body_coeffs[coeff_idx];
-            }
+        // Hermite interpolation algorithm
+        let dt = t1 - t0;
+        if dt.abs() > 1e-9 {
+            // Cubic Hermite interpolation coefficients
+            // p(t) = a0 + a1*t + a2*t² + a3*t³ where t is local time from t0
+            
+            // a0 = p0 (constant term)
+            coefficients[0] = p0;
+            
+            // a1 = v0 (linear term coefficient)
+            coefficients[1] = v0;
+            
+            // a2 = 3(p1-p0)/dt² - 2v0/dt - v1/dt (quadratic term)
+            coefficients[2] = (3.0 * (p1 - p0) / (dt * dt)) - (2.0 * v0 / dt) - (v1 / dt);
+            
+            // a3 = 2(p0-p1)/dt³ + (v0+v1)/dt² (cubic term)
+            coefficients[3] = (2.0 * (p0 - p1) / (dt * dt * dt)) + ((v0 + v1) / (dt * dt));
         }
+
+        // Hermite interpolation end
+
+        // Linear interpolation algorithm (for debugging - commented out)
+        // Simpler linear interpolation: p(t) = p0 + (p1-p0) * (t-t0)/(t1-t0)
+        // Velocity is constant: v(t) = (p1-p0)/(t1-t0)
+        // 
+        // if dt.abs() > 1e-9 {
+        //     // Linear interpolation coefficients
+        //     // p(t) = a0 + a1*t where t is local time from t0
+        //     
+        //     // a0 = p0 (constant term)
+        //     coefficients[0] = p0;
+        //     
+        //     // a1 = (p1-p0)/dt (linear term coefficient - constant velocity)
+        //     coefficients[1] = (p1 - p0) / dt;
+        //     
+        //     // a2 = 0 (no quadratic term)
+        //     coefficients[2] = DVec3::ZERO;
+        //     
+        //     // a3 = 0 (no cubic term)
+        //     coefficients[3] = DVec3::ZERO;
+        // }
+        // Linear interpolation end
+
         
         Self {
             coefficients,
-            t_start: buffer.get(0).unwrap().time,
-            t_end: buffer.get(buffer.len()-1).unwrap().time,
+            t_start: t0,
+            t_end: t1,
         }
-    }
-
-    // 使用預計算優化（最高效）
-    fn get_positions(&self, t: f64, bodies_count: usize) -> Vec<DVec3> {
-        let (positions, _) = self.get_position_and_velocity(t, bodies_count);
-        positions
     }
 
     // New method that returns both position and velocity
-    fn get_position_and_velocity(&self, t: f64, bodies_count: usize) -> (Vec<DVec3>, Vec<DVec3>) {
-        let mut positions = Vec::with_capacity(bodies_count);
-        let mut velocities = Vec::with_capacity(bodies_count);
-        
+    fn get_position_and_velocity(&self, t: f64) -> (DVec3, DVec3) {
+        let mut position = DVec3::ZERO;
+        let mut velocity = DVec3::ZERO;
+
         // Normalize time to local segment time
         let local_t = t - self.t_start;
         
-        // 預計算 t 的各次方
-        let mut t_powers = vec![1.0; MAX_TRAJECTORY_POLYNOMINAL_DEGREE];
-        for i in 1..MAX_TRAJECTORY_POLYNOMINAL_DEGREE {
-            t_powers[i] = t_powers[i-1] * local_t;
+        for i in 0..4 {
+            position += self.coefficients[i] * local_t.powi(i as i32);
         }
-        
-        // 預計算 t 的各次方的導數係數 (for velocity)
-        let mut t_derivative_coeffs = vec![0.0; MAX_TRAJECTORY_POLYNOMINAL_DEGREE];
-        for i in 1..MAX_TRAJECTORY_POLYNOMINAL_DEGREE {
-            t_derivative_coeffs[i] = (i as f64) * t_powers[i-1];
+        for i in 1..4 {
+            velocity += self.coefficients[i] * (i as f64) * local_t.powi(i as i32 - 1);
         }
-        
-        for i in 0..bodies_count {
-            let mut position_i = DVec3::ZERO;
-            let mut velocity_i = DVec3::ZERO;
-            
-            for j in 0..MAX_TRAJECTORY_POLYNOMINAL_DEGREE {
-                position_i += self.coefficients[(i, j)] * t_powers[j];
-                velocity_i += self.coefficients[(i, j)] * t_derivative_coeffs[j];
-            }
-            
-            positions.push(position_i);
-            velocities.push(velocity_i);
-        }
-        
-        (positions, velocities)
+        (position, velocity)
     }
 }
 
@@ -157,53 +124,117 @@ impl<> PiecewiseTrajectory{
 // this is the joint trajectory, it is used to store the trajectory of all bodies
 // t_earliest and t_latest are the earliest and latest time of the joint trajectory, any query time should be within this range
 // call get_positions_at_time to query the position of all bodies at a given time
-struct JointTrajectory{
-    pub trajectories:Vec<PiecewiseTrajectory>,
+struct JointTrajectoryForSingleBody {
+    pub trajectory: Vec<PiecewiseTrajectoryForSingleBody>,
     pub t_earliest: f64,
     pub t_latest: f64,
 }
 
-impl JointTrajectory{
+impl JointTrajectoryForSingleBody {
     pub fn new() -> Self {
         Self {
-            trajectories: Vec::with_capacity(MAX_PIECEWISE_TRAJECTORY_COUNT),
+            trajectory: Vec::with_capacity(MAX_PIECEWISE_TRAJECTORY_COUNT),
             t_earliest: 0.0,
             t_latest: 0.0,
         }
     }
 
-    pub fn create_and_push_trajectory(&mut self, buffer: &SnapshotBuffer, bodies_count: usize) {
-        // 先在 Vec 中預留空間
-        let index = self.trajectories.len();
-        
+    pub fn create_and_push_trajectory(&mut self,p0: DVec3, v0: DVec3, t0: f64, p1: DVec3, v1: DVec3, t1: f64) {
         // 直接在 Vec 中構造，避免棧上臨時變數
-        self.trajectories.push(PiecewiseTrajectory::new(buffer, bodies_count));
+        self.trajectory.push(PiecewiseTrajectoryForSingleBody::new(p0, v0, t0, p1, v1, t1));
         
         // 更新時間
-        self.t_latest = self.trajectories[index].t_end;
+        self.t_latest = t1;
     }
 
     pub fn forget_oldest_trajectory(&mut self) {
-        self.t_earliest = self.trajectories[0].t_end;
-        self.trajectories.remove(0);
+        self.t_earliest = self.trajectory[0].t_end;
+        self.trajectory.remove(0);
     }
 
-   pub fn get_positions_at_time(&self, t: f64, bodies_count: usize) -> Option<Vec<DVec3>> {
-        for trajectory in &self.trajectories {
+   pub fn get_position_and_velocity_at_time(&self, t: f64) -> Option<(DVec3, DVec3)> {
+        for trajectory in &self.trajectory {
             if trajectory.t_start <= t && t <= trajectory.t_end {
-                return Some(trajectory.get_positions(t, bodies_count));
+                return Some(trajectory.get_position_and_velocity(t));
             }
         }
         None
     }
 
     pub fn is_empty(&self) -> bool {
-        self.trajectories.is_empty()
+        self.trajectory.is_empty()
     }
 
 
 }
 
+
+struct JointTrajectory {
+    pub trajectories: Vec<JointTrajectoryForSingleBody>,
+    pub t_earliest: f64,
+    pub t_latest: f64,
+}
+
+impl JointTrajectory{
+    fn new(bodies_count: usize) -> Self {
+        let mut trajectories = Vec::with_capacity(bodies_count);
+        for _ in 0..bodies_count {
+            trajectories.push(JointTrajectoryForSingleBody::new());
+        }
+        
+        Self {
+            trajectories,
+            t_earliest: 0.0,
+            t_latest: 0.0,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.trajectories.is_empty() || self.trajectories[0].is_empty()
+    }
+
+    fn forget_oldest_trajectory(&mut self) {
+        if !self.is_empty() {
+            self.t_earliest = self.trajectories[0].trajectory[0].t_end;
+            for trajectory in &mut self.trajectories {
+                trajectory.forget_oldest_trajectory();
+            }
+        }
+    }
+
+    fn get_positions_at_time(&self, t: f64, bodies_count: usize) -> Option<Vec<DVec3>> {
+        let mut positions = Vec::with_capacity(bodies_count);
+        
+        for i in 0..bodies_count {
+            if let Some((position, _)) = self.trajectories[i].get_position_and_velocity_at_time(t) {
+                positions.push(position);
+            } else {
+                return None;
+            }
+        }
+        
+        Some(positions)
+    }
+
+    fn add_trajectory_segment(&mut self, snapshot0: &CelestialBodiesSnapshot, snapshot1: &CelestialBodiesSnapshot) {
+        for i in 0..snapshot0.bodies.len() {
+            let p0 = snapshot0.bodies[i].position_by_au;
+            let v0 = snapshot0.bodies[i].velocity_by_au_per_sim_time;
+            let t0 = snapshot0.time;
+            
+            let p1 = snapshot1.bodies[i].position_by_au;
+            let v1 = snapshot1.bodies[i].velocity_by_au_per_sim_time;
+            let t1 = snapshot1.time;
+            
+            self.trajectories[i].create_and_push_trajectory(p0, v0, t0, p1, v1, t1);
+        }
+        
+        self.t_latest = snapshot1.time;
+        if self.trajectories[0].trajectory.len() == 1 {
+            self.t_earliest = snapshot0.time;
+        }
+    }
+}
 
 
 // this is the snapshot of the celestial bodies, it is used to store the position, velocity, acceleration, mass and id of all bodies
@@ -223,124 +254,15 @@ impl CelestialBodiesSnapshot{
 
 
 
-// this is the buffer of snapshot, it is used to store the snapshot of the celestial bodies
-pub struct SnapshotBuffer {
-    // 預分配的大型陣列，直接在堆上
-    data:  Vec<CelestialBodiesSnapshot>,
-    max_capacity: usize,    
-    // 控制資訊
-    head: usize,        // 寫入位置
-    count: usize,       // 當前元素數量
-}
-
-impl SnapshotBuffer {
-    /// 創建新的 snapshot buffer，預設為循環模式
-    pub fn new() -> Self {
-        // 創建預分配的陣列，填充 None
-        let data = Vec::with_capacity(TRAJECTORY_BUFFER_POINTS);
-        
-        Self {
-            data,
-            max_capacity: TRAJECTORY_BUFFER_POINTS,
-            head: 0,
-            count: 0,
-        }
-    }
-    
-    /// 安全地添加 snapshot，不會導致棧溢出
-    pub fn push(&mut self, snapshot: &CelestialBodiesSnapshot) -> Result<(), ()> {
-        if self.data.len() >= self.max_capacity {
-            return Err(());
-        }
-        self.data.push(snapshot.clone());
-        Ok(())
-    }
-
-    /// 清空緩衝區但保留分配的記憶體
-    pub fn clear(&mut self) {
-        self.data.clear();
-        self.head = 0;
-    }
-
-    
-    /// 檢查是否已滿
-    pub fn is_full(&self) -> bool {
-        self.data.len() >= self.max_capacity
-    }
-
-    
-    // /// 獲取所有有效元素的迭代器
-    // pub fn iter(&self) -> SnapshotBufferIter<N, CAPACITY> {
-    //     SnapshotBufferIter {
-    //         buffer: self,
-    //         current: 0,
-    //     }
-    // }
-
-    pub fn len(&self) -> usize {
-        self.data.len()
-    }
-
-    pub fn latest(&self) -> Option<&CelestialBodiesSnapshot> {
-        self.data.last()
-    }
-
-    pub fn get(&self, index: usize) -> Option<&CelestialBodiesSnapshot> {
-        self.data.get(index)
-    }
-    
-
-}
-
-// /// 專門的迭代器
-// pub struct SnapshotBufferIter<'a> {
-//     buffer: &'a SnapshotBuffer,
-//     current: usize,
-// }
-
-// impl<'a> SnapshotBufferIter<'a> {
-//     fn new(buffer: &'a SnapshotBuffer) -> Self {
-//         Self { buffer, current: 0 }
-//     }
-// }
-
-// impl<'a> Iterator for SnapshotBufferIter<'a> {
-//     type Item = &'a CelestialBodiesSnapshot;
-    
-//     fn next(&mut self) -> Option<Self::Item> {
-//         if self.current >= self.buffer.len() {
-//             None
-//         } else {
-//             let item = self.buffer.get(self.current);
-//             self.current += 1;
-//             item
-//         }
-//     }
-    
-//     fn size_hint(&self) -> (usize, Option<usize>) {
-//         let remaining = self.buffer.len() - self.current;
-//         (remaining, Some(remaining))
-//     }
-// }
-
-// impl<'a> ExactSizeIterator for SnapshotBufferIter<'a> {}
-
-// impl Default for SnapshotBuffer {
-//     fn default() -> Self {
-//         Self::new()
-//     }
-// }
-
-
-
 /// The internal, generic core of the simulation.
 /// This struct is parameterized by the maximum number of bodies `N` it can hold.
 /// It is not public and is managed by the `Simulation` enum.
 pub struct SimulationCore {
     
     current_snapshot: CelestialBodiesSnapshot,
+    last_snapshot: CelestialBodiesSnapshot,
     joint_trajectories: JointTrajectory,
-    snapshot_buffer: SnapshotBuffer,
+
     
     bodies_count: usize,
     dt_by_sim_time: f64,
@@ -357,20 +279,19 @@ pub struct SimulationCore {
 
 impl SimulationCore {
 
-     pub fn new(initial_bodies:&Vec<Body>, dt: f64, min_dist_sq: f64) -> Option<Self> {
+    pub fn new(initial_bodies:&Vec<Body>, dt: f64, min_dist_sq: f64) -> Option<Self> {
         let bodies_count = initial_bodies.len();
         if bodies_count == 0 {
             return None;
         }
-        // 從切片創建 Vec
-
         
         let current_snapshot = CelestialBodiesSnapshot::new(initial_bodies.clone(), 0.0);
+        let last_snapshot = CelestialBodiesSnapshot::new(initial_bodies.clone(), 0.0);
         
-        let mut s = Self {
+        let s = Self {
             current_snapshot,
-            snapshot_buffer: SnapshotBuffer::new(),
-            joint_trajectories: JointTrajectory::new(),
+            last_snapshot,
+            joint_trajectories: JointTrajectory::new(bodies_count),
             
             bodies_count,
             dt_by_sim_time: dt,
@@ -384,8 +305,6 @@ impl SimulationCore {
             temp_accelerations: vec![DVec3::ZERO; bodies_count],
         };
         
-        // 初始化緩衝區
-        let _ = s.snapshot_buffer.push(&s.current_snapshot);
         Some(s)
     }
 
@@ -447,17 +366,12 @@ impl SimulationCore {
         self.current_snapshot.time += self.dt_by_sim_time;
 
         // n body algorithm end
-
-        let _ = self.snapshot_buffer.push(&self.current_snapshot);
         
-        if self.snapshot_buffer.is_full() {
-            self.joint_trajectories.create_and_push_trajectory(&self.snapshot_buffer, self.bodies_count);
-            
-            self.snapshot_buffer.clear();
-            let _ = self.snapshot_buffer.push(&self.current_snapshot);
-        }
-
+        // Create interpolation segment using last_snapshot and current_snapshot
+        self.joint_trajectories.add_trajectory_segment(&self.last_snapshot, &self.current_snapshot);
         
+        // Update last_snapshot for next iteration
+        self.last_snapshot = self.current_snapshot.clone();
     }
 
 
@@ -490,6 +404,27 @@ impl SimulationCore {
         None
     }
 
+    // get both position and velocity at a specific time
+    pub fn get_bodies_position_and_velocity_state(&self, t: f64) -> Option<(Vec<DVec3>, Vec<DVec3>)> {
+        if self.joint_trajectories.t_earliest <= t && t <= self.joint_trajectories.t_latest {
+            let mut positions = Vec::with_capacity(self.bodies_count);
+            let mut velocities = Vec::with_capacity(self.bodies_count);
+            
+            for i in 0..self.bodies_count {
+                if let Some((position, velocity)) = self.joint_trajectories.trajectories[i].get_position_and_velocity_at_time(t) {
+                    positions.push(position);
+                    velocities.push(velocity);
+                } else {
+                    return None;
+                }
+            }
+            
+            Some((positions, velocities))
+        } else {
+            None
+        }
+    }
+
     // forget the oldest trajectory if it is too old, prevent the trajectory from growing too long
     fn forget_past_trajectory(&mut self) {
         if self.joint_trajectories.is_empty() {
@@ -500,5 +435,3 @@ impl SimulationCore {
         }
     }
 }
-
-
