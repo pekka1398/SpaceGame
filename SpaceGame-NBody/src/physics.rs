@@ -1,11 +1,5 @@
 use glam::DVec3;
 
-
-
-
-
-
-
 // With G=1, Mass=Solar Masses, and Distance=AU, and Time=Sim_Time=1/2pi years, the force calculation is simplified.
 const G: f64 = 1.0;
 pub const MAX_PIECEWISE_TRAJECTORY_COUNT: usize = 128;
@@ -31,6 +25,27 @@ impl Body {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct Ship {
+    pub position_by_au: DVec3,
+    pub velocity_by_au_per_sim_time: DVec3,
+    pub mass_by_solar_mass: f64,
+    pub id: u64,
+    pub current_time: f64,
+}
+
+impl Ship {
+    pub fn new(position_by_au: DVec3, velocity_by_au_per_sim_time: DVec3, mass_by_solar_mass: f64, id: u64, time: f64) -> Self {
+        Self {
+            position_by_au,
+            velocity_by_au_per_sim_time,
+            mass_by_solar_mass,
+            id,
+            current_time: time,
+        }
+    }
+}
+
 // this is an interpolation polynomial created from the buffer of snapshot
 // a single part of a piecewise polynomial, t_start and t_end are the two tips of the polynomial
 // stroe all n bodies's position trajectory , so it is a 3n set of coefficients
@@ -42,9 +57,6 @@ struct PiecewiseTrajectoryForSingleBody {
 }
 
 impl PiecewiseTrajectoryForSingleBody {
-    // this is a piecewise polynominal, contains the position trajectory of all n bodies
-    // for n body times 3 dimensions, total 3n set of coefficients
-
     fn new(p0: DVec3, v0: DVec3, t0: f64, p1: DVec3, v1: DVec3, t1: f64) -> Self {
         let mut coefficients = [DVec3::ZERO; 4];
 
@@ -67,31 +79,6 @@ impl PiecewiseTrajectoryForSingleBody {
             coefficients[3] = (2.0 * (p0 - p1) / (dt * dt * dt)) + ((v0 + v1) / (dt * dt));
         }
 
-        // Hermite interpolation end
-
-        // Linear interpolation algorithm (for debugging - commented out)
-        // Simpler linear interpolation: p(t) = p0 + (p1-p0) * (t-t0)/(t1-t0)
-        // Velocity is constant: v(t) = (p1-p0)/(t1-t0)
-        // 
-        // if dt.abs() > 1e-9 {
-        //     // Linear interpolation coefficients
-        //     // p(t) = a0 + a1*t where t is local time from t0
-        //     
-        //     // a0 = p0 (constant term)
-        //     coefficients[0] = p0;
-        //     
-        //     // a1 = (p1-p0)/dt (linear term coefficient - constant velocity)
-        //     coefficients[1] = (p1 - p0) / dt;
-        //     
-        //     // a2 = 0 (no quadratic term)
-        //     coefficients[2] = DVec3::ZERO;
-        //     
-        //     // a3 = 0 (no cubic term)
-        //     coefficients[3] = DVec3::ZERO;
-        // }
-        // Linear interpolation end
-
-        
         Self {
             coefficients,
             t_start: t0,
@@ -117,10 +104,6 @@ impl PiecewiseTrajectoryForSingleBody {
     }
 }
 
-
-
-
-
 // this is the joint trajectory, it is used to store the trajectory of all bodies
 // t_earliest and t_latest are the earliest and latest time of the joint trajectory, any query time should be within this range
 // call get_positions_at_time to query the position of all bodies at a given time
@@ -139,20 +122,19 @@ impl JointTrajectoryForSingleBody {
         }
     }
 
-    pub fn create_and_push_trajectory(&mut self,p0: DVec3, v0: DVec3, t0: f64, p1: DVec3, v1: DVec3, t1: f64) {
-        // 直接在 Vec 中構造，避免棧上臨時變數
+    pub fn create_and_push_trajectory(&mut self, p0: DVec3, v0: DVec3, t0: f64, p1: DVec3, v1: DVec3, t1: f64) {
         self.trajectory.push(PiecewiseTrajectoryForSingleBody::new(p0, v0, t0, p1, v1, t1));
-        
-        // 更新時間
         self.t_latest = t1;
     }
 
     pub fn forget_oldest_trajectory(&mut self) {
-        self.t_earliest = self.trajectory[0].t_end;
-        self.trajectory.remove(0);
+        if !self.trajectory.is_empty() {
+            self.t_earliest = self.trajectory[0].t_end;
+            self.trajectory.remove(0);
+        }
     }
 
-   pub fn get_position_and_velocity_at_time(&self, t: f64) -> Option<(DVec3, DVec3)> {
+    pub fn get_position_and_velocity_at_time(&self, t: f64) -> Option<(DVec3, DVec3)> {
         for trajectory in &self.trajectory {
             if trajectory.t_start <= t && t <= trajectory.t_end {
                 return Some(trajectory.get_position_and_velocity(t));
@@ -164,10 +146,7 @@ impl JointTrajectoryForSingleBody {
     pub fn is_empty(&self) -> bool {
         self.trajectory.is_empty()
     }
-
-
 }
-
 
 struct JointTrajectory {
     pub trajectories: Vec<JointTrajectoryForSingleBody>,
@@ -175,7 +154,7 @@ struct JointTrajectory {
     pub t_latest: f64,
 }
 
-impl JointTrajectory{
+impl JointTrajectory {
     fn new(bodies_count: usize) -> Self {
         let mut trajectories = Vec::with_capacity(bodies_count);
         for _ in 0..bodies_count {
@@ -236,50 +215,51 @@ impl JointTrajectory{
     }
 }
 
-
 // this is the snapshot of the celestial bodies, it is used to store the position, velocity, acceleration, mass and id of all bodies
 // the integrator will first produce a snapshot, then push into the buffer, then be used to interpolate the trajectory
 #[derive(Debug, Clone)]
-pub struct CelestialBodiesSnapshot{
+pub struct CelestialBodiesSnapshot {
     pub bodies: Vec<Body>,
     pub time: f64,
 }
 
-impl CelestialBodiesSnapshot{
+impl CelestialBodiesSnapshot {
     pub fn new(bodies: Vec<Body>, time: f64) -> Self {
         Self { bodies, time }
     }
 }
 
-
-
-
 /// The internal, generic core of the simulation.
 /// This struct is parameterized by the maximum number of bodies `N` it can hold.
 /// It is not public and is managed by the `Simulation` enum.
 pub struct SimulationCore {
-    
+    // Celestial bodies system
     current_snapshot: CelestialBodiesSnapshot,
     last_snapshot: CelestialBodiesSnapshot,
     joint_trajectories: JointTrajectory,
 
-    
+    // Ships system
+    ships: Vec<Ship>,
+    ships_trajectories: Vec<JointTrajectoryForSingleBody>,
+    ships_count: usize,
+    ship_dt_by_sim_time: f64,
+    next_ship_id: u64,
+
+    // Simulation parameters
     bodies_count: usize,
     dt_by_sim_time: f64,
     farthest_time_period_by_sim_time: f64,
     farthest_past_time_period_by_sim_time: f64,
     min_distance_au_sq: f64,
 
-
-        // 效能優化：預分配的工作向量
+    // Performance optimization: pre-allocated working vectors
     temp_positions: Vec<DVec3>,
     temp_velocities: Vec<DVec3>,
     temp_accelerations: Vec<DVec3>,
 }
 
 impl SimulationCore {
-
-    pub fn new(initial_bodies:&Vec<Body>, dt: f64, min_dist_sq: f64) -> Option<Self> {
+    pub fn new(initial_bodies: &Vec<Body>, dt: f64, min_dist_sq: f64) -> Option<Self> {
         let bodies_count = initial_bodies.len();
         if bodies_count == 0 {
             return None;
@@ -293,13 +273,20 @@ impl SimulationCore {
             last_snapshot,
             joint_trajectories: JointTrajectory::new(bodies_count),
             
+            // Initialize ships system
+            ships: Vec::new(),
+            ships_trajectories: Vec::new(),
+            ships_count: 0,
+            ship_dt_by_sim_time: dt * 0.1, // Ships use 10x finer timestep by default
+            next_ship_id: 1000, // Start ship IDs from 1000 to avoid conflicts
+            
             bodies_count,
             dt_by_sim_time: dt,
             farthest_time_period_by_sim_time: 100.0,
             farthest_past_time_period_by_sim_time: 10.0,
             min_distance_au_sq: min_dist_sq,
             
-            // 預分配工作向量，避免重複分配
+            // Pre-allocate working vectors to avoid repeated allocations
             temp_positions: Vec::with_capacity(bodies_count),
             temp_velocities: Vec::with_capacity(bodies_count),
             temp_accelerations: vec![DVec3::ZERO; bodies_count],
@@ -308,25 +295,25 @@ impl SimulationCore {
         Some(s)
     }
 
-    // calling the function will let intergrator advance repeatedly until
+    // calling the function will let integrator advance repeatedly until
     // there are enough trajectory to cover the target time for query
     pub fn prolong_future_trajectory(&mut self, t_target: f64) {
-        let mut iteration_count = 0;
         const MAX_ITERATIONS: u32 = 100000; // Safety limit to prevent infinite loops
+        let mut iteration_count = 0;
         
-        while self.joint_trajectories.t_latest < t_target && 
-            //   t_target - self.joint_trajectories.t_latest < self.farthest_time_period_by_sim_time &&
-              iteration_count < MAX_ITERATIONS {
-            
-            // let old_t_latest = self.joint_trajectories.t_latest;
+        // Advance celestial bodies trajectory
+        while self.joint_trajectories.t_latest < t_target && iteration_count < MAX_ITERATIONS {
             self.advance();
-            
-            // // Safety check: ensure time is actually progressing
-            // if self.joint_trajectories.t_latest <= old_t_latest {
-            //     break;
-            // }
-            
             iteration_count += 1;
+        }
+
+        // Advance each ship's trajectory individually
+        for i in 0..self.ships_count {
+            let mut ship_iteration_count = 0;
+            while self.ships_trajectories[i].t_latest < t_target && ship_iteration_count < MAX_ITERATIONS {
+                self.advance_ship(i);
+                ship_iteration_count += 1;
+            }
         }
         
         if iteration_count >= MAX_ITERATIONS {
@@ -336,30 +323,30 @@ impl SimulationCore {
         self.forget_past_trajectory();
     }
 
-    // advance a single step of integration
+    // advance a single step of integration for celestial bodies
     fn advance(&mut self) {
-
         // n body algorithm here
         self.temp_accelerations.fill(DVec3::ZERO); 
         
-       // 計算每對天體間的重力相互作用
+        // Calculate gravitational interactions between each pair of celestial bodies
         for i in 0..self.bodies_count {
             for j in (i + 1)..self.bodies_count {
                 let (accel_i, accel_j) = self.calculate_pairwise_acceleration(i, j);
                 
-                // 累加到臨時加速度向量
+                // Accumulate to temporary acceleration vectors
                 self.temp_accelerations[i] += accel_i;
                 self.temp_accelerations[j] += accel_j;
             }
         }
+        
         for (i, body) in self.current_snapshot.bodies.iter_mut().enumerate() {
-            // 使用臨時加速度向量中的值
+            // Use values from temporary acceleration vectors
             let acceleration = self.temp_accelerations[i];
             
-            // 更新速度：v = v + a * dt
+            // Update velocity: v = v + a * dt
             body.velocity_by_au_per_sim_time += acceleration * self.dt_by_sim_time;
             
-            // 更新位置：x = x + v * dt
+            // Update position: x = x + v * dt
             body.position_by_au += body.velocity_by_au_per_sim_time * self.dt_by_sim_time;
         }
 
@@ -374,28 +361,73 @@ impl SimulationCore {
         self.last_snapshot = self.current_snapshot.clone();
     }
 
+    // advance a single step of integration for a specific ship
+    fn advance_ship(&mut self, ship_index: usize) {
+        if ship_index >= self.ships_count {
+            return;
+        }
+
+        let ship = &mut self.ships[ship_index];
+        let ship_prev_state = *ship; // Save previous state for interpolation
+        
+        // Calculate gravitational acceleration on ship from all celestial bodies
+        let mut ship_acceleration = DVec3::ZERO;
+        
+        // Get celestial bodies positions at ship's current time
+        // For simplicity, we'll use the current snapshot positions
+        // In a more sophisticated implementation, we'd interpolate celestial positions at ship's exact time
+        for body in &self.current_snapshot.bodies {
+            let vector_au = body.position_by_au - ship.position_by_au;
+            let dist_au_sq = vector_au.length_squared().max(self.min_distance_au_sq);
+            
+            let force_magnitude = G * body.mass_by_solar_mass / dist_au_sq;
+            let force_direction = vector_au.normalize();
+            
+            // Ship feels acceleration toward the celestial body
+            ship_acceleration += force_direction * force_magnitude;
+        }
+        
+        // Update ship velocity: v = v + a * dt
+        ship.velocity_by_au_per_sim_time += ship_acceleration * self.ship_dt_by_sim_time;
+        
+        // Update ship position: x = x + v * dt
+        ship.position_by_au += ship.velocity_by_au_per_sim_time * self.ship_dt_by_sim_time;
+        
+        // Update ship time
+        ship.current_time += self.ship_dt_by_sim_time;
+        
+        // Create interpolation segment for this ship
+        self.ships_trajectories[ship_index].create_and_push_trajectory(
+            ship_prev_state.position_by_au,
+            ship_prev_state.velocity_by_au_per_sim_time,
+            ship_prev_state.current_time,
+            ship.position_by_au,
+            ship.velocity_by_au_per_sim_time,
+            ship.current_time,
+        );
+    }
 
     #[inline]
     fn calculate_pairwise_acceleration(&self, i: usize, j: usize) -> (DVec3, DVec3) {
         let body_i = &self.current_snapshot.bodies[i];
         let body_j = &self.current_snapshot.bodies[j];
         
-        // 計算位置向量
+        // Calculate position vector
         let vector_au = body_j.position_by_au - body_i.position_by_au;
         let dist_au_sq = vector_au.length_squared().max(self.min_distance_au_sq);
         
-        // 計算重力大小
+        // Calculate gravitational magnitude
         let force_magnitude = G / dist_au_sq;
         let force_direction = vector_au.normalize();
         
-        // 計算各自的加速度 (F = ma, 所以 a = F/m)
+        // Calculate individual accelerations (F = ma, so a = F/m)
         let accel_i = force_direction * (force_magnitude * body_j.mass_by_solar_mass);
         let accel_j = -force_direction * (force_magnitude * body_i.mass_by_solar_mass);
         
         (accel_i, accel_j)
     }
 
-    // simplely get the value of prepared polynomial for position
+    // simply get the value of prepared polynomial for position
     pub fn get_bodies_position_state(&self, t: f64) -> Option<Vec<DVec3>> {
         if self.joint_trajectories.t_earliest <= t && t <= self.joint_trajectories.t_latest {
             let positions = self.joint_trajectories.get_positions_at_time(t, self.bodies_count)?;
@@ -425,6 +457,57 @@ impl SimulationCore {
         }
     }
 
+    pub fn get_single_ship_position_and_velocity_state(&self, t: f64, id: u64) -> Option<(DVec3, DVec3)> {
+        for i in 0..self.ships_count {
+            if self.ships[i].id == id {
+                return self.ships_trajectories[i].get_position_and_velocity_at_time(t);
+            }
+        }
+        None
+    }
+
+    pub fn add_ship(&mut self, ship: Ship) -> u64 {
+        let ship_id = self.next_ship_id;
+        self.next_ship_id += 1;
+        
+        let mut new_ship = ship;
+        new_ship.id = ship_id;
+        new_ship.current_time = self.current_snapshot.time;
+        
+        self.ships.push(new_ship);
+        self.ships_trajectories.push(JointTrajectoryForSingleBody::new());
+        self.ships_count += 1;
+        
+        ship_id
+    }
+
+    pub fn remove_ship(&mut self, id: u64) -> bool {
+        if let Some(pos) = self.ships.iter().position(|s| s.id == id) {
+            self.ships.remove(pos);
+            self.ships_trajectories.remove(pos);
+            self.ships_count -= 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn get_ship_count(&self) -> usize {
+        self.ships_count
+    }
+
+    pub fn get_all_ships_positions_and_velocities_at_time(&self, t: f64) -> Vec<(u64, Option<(DVec3, DVec3)>)> {
+        let mut results = Vec::with_capacity(self.ships_count);
+        
+        for i in 0..self.ships_count {
+            let ship_id = self.ships[i].id;
+            let state = self.ships_trajectories[i].get_position_and_velocity_at_time(t);
+            results.push((ship_id, state));
+        }
+        
+        results
+    }
+
     // forget the oldest trajectory if it is too old, prevent the trajectory from growing too long
     fn forget_past_trajectory(&mut self) {
         if self.joint_trajectories.is_empty() {
@@ -432,6 +515,13 @@ impl SimulationCore {
         }
         if self.joint_trajectories.t_latest - self.joint_trajectories.t_earliest > self.farthest_past_time_period_by_sim_time {
             self.joint_trajectories.forget_oldest_trajectory();
+        }
+
+        // Also forget old ship trajectories
+        for trajectory in &mut self.ships_trajectories {
+            if !trajectory.is_empty() && trajectory.t_latest - trajectory.t_earliest > self.farthest_past_time_period_by_sim_time {
+                trajectory.forget_oldest_trajectory();
+            }
         }
     }
 }
