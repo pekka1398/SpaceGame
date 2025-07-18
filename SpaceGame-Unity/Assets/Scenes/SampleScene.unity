@@ -236,7 +236,7 @@ MonoBehaviour:
     m_Bits: 1
   m_VolumeTrigger: {fileID: 0}
   m_VolumeFrameworkUpdateModeOption: 2
-  m_RenderPostProcessing: 1
+  m_RenderPostProcessing: 0
   m_Antialiasing: 0
   m_AntialiasingQuality: 2
   m_StopNaN: 0
@@ -273,8 +273,9 @@ MonoBehaviour:
   minDistance: 0.2
   mouseSensitivity: 2
   zoomSensitivity: 10
-  first_surrounding_body_id: 0
   camera_current_surrounding_body_id: 0
+  camera_current_surrounding_ship_id: -1
+  current_target_type: 0
 --- !u!1 &410087039
 GameObject:
   m_ObjectHideFlags: 0
@@ -441,11 +442,14 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   iconOverlay: {fileID: 0}
+  timeControlUI: {fileID: 0}
   hudParent: {fileID: 0}
   mainUICanvas: {fileID: 0}
   iconToggleKey: 109
   minimapToggleKey: 110
   iconOverlayVisible: 1
+  selectedBodyId: -1
+  selectedShipId: -1
   showDebugInfo: 0
 --- !u!1 &1571032060
 GameObject:
@@ -481,10 +485,12 @@ MonoBehaviour:
   worldScale: 10
   visualRadiusScale: 1
   timeScale: 1
-  prolongLookahead_simTime: 10
-  dt_by_sim_time: 0.1
+  dt_by_sim_time: 0.01721420632
+  minDistanceAuSquared: 0.0000000001
   current_gametime_by_sim_time: 0
   current_gametime_by_second: 0
+  furthest_predict_time_by_sim_time: 0
+  prolong_day_count: 30
 --- !u!4 &1571032062
 Transform:
   m_ObjectHideFlags: 0
@@ -519,6 +525,8 @@ MonoBehaviour:
   futureTrailMaterial: {fileID: 0}
   past_color: {r: 1, g: 0, b: 0, a: 1}
   future_color: {r: 0, g: 0, b: 1, a: 1}
+  ship_past_color: {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
+  ship_future_color: {r: 0, g: 1, b: 1, a: 1}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
