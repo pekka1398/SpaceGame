@@ -25,6 +25,13 @@ public class OrbitManager : MonoBehaviour
 
     public Color past_color = Color.red;
     public Color future_color = Color.blue;
+
+    [Header("Ship Trail Settings")]
+    [Tooltip("Color for ship past trails")]
+    public Color ship_past_color = Color.yellow;
+
+    [Tooltip("Color for ship future trails")]
+    public Color ship_future_color = Color.cyan;
     #endregion
 
     #region Constants
@@ -46,17 +53,43 @@ public class OrbitManager : MonoBehaviour
 
     [DllImport(DllName)]
     private static extern ulong simulation_get_all_celestials_positions_at_time(IntPtr simPtr, double t, [Out] FfiVec3[] out_positions, ulong len);
+
+    [DllImport(DllName)]
+    private static extern uint simulation_get_single_ship_position_and_velocity_at_time(
+        IntPtr simPtr,
+        ulong shipId,
+        double t,
+        out FfiVec3 outPosition,
+        out FfiVec3 outVelocity
+    );
+
+    [DllImport(DllName)]
+    private static extern ulong simulation_get_all_ships_positions_and_velocities_at_time(
+        IntPtr simPtr,
+        double t,
+        [Out] FfiVec3[] outPositions,
+        [Out] FfiVec3[] outVelocities,
+        [Out] ulong[] outShipIds,
+        ulong bufferCapacity
+    );
     #endregion
 
     #region Private Variables
     private SimulationManager simulationManager;
     private Dictionary<long, TrailData> bodyTrails;
-    private FfiVec3[] queryPositions;
+    private Dictionary<long, TrailData> shipTrails;
+
+    private FfiVec3[] bodyQueryPositions; // for celestial bodies
+    private FfiVec3[] shipQueryPositions; // for ships
+    private FfiVec3[] shipQueryVelocities; // for ships
+    private ulong[] shipQueryIds; // for ships
+
     private bool isInitialized = false;
     private double lastUpdateTime = double.MinValue;
+    private int lastKnownShipCount = 0; // Track ship count changes
     #endregion
 
-    #region Trail Data Structure - MODIFIED
+    #region Trail Data Structure
     private struct TrajectoryPoint
     {
         public Vector3 position;
@@ -73,18 +106,20 @@ public class OrbitManager : MonoBehaviour
     {
         public GameObject pastTrailObj;
         public GameObject futureTrailObj;
-        public CustomLineRenderer pastCustomRenderer;    // CHANGED: Was pastLineRenderer
-        public CustomLineRenderer futureCustomRenderer;  // CHANGED: Was futureLineRenderer
+        public CustomLineRenderer pastCustomRenderer;
+        public CustomLineRenderer futureCustomRenderer;
         public List<TrajectoryPoint> pastPoints;
         public List<TrajectoryPoint> futurePoints;
         public string bodyName;
         public long bodyId;
         public bool isInitialBuildComplete;
+        public bool isShip; // NEW: Track if this is a ship trail
 
-        public TrailData(string name, long id)
+        public TrailData(string name, long id, bool isShip = false)
         {
             bodyName = name;
             bodyId = id;
+            this.isShip = isShip;
             pastPoints = new List<TrajectoryPoint>();
             futurePoints = new List<TrajectoryPoint>();
             isInitialBuildComplete = false;
@@ -135,7 +170,10 @@ public class OrbitManager : MonoBehaviour
 
         double currentSimTime = simulationManager.current_gametime_by_sim_time;
 
-        // Update trails every frame now (since we made it efficient)
+        // Check if ship count has changed and reinitialize ship trails if needed
+        CheckAndUpdateShipTrails();
+
+        // Update all trails every frame
         UpdateAllTrails(currentSimTime);
         lastUpdateTime = currentSimTime;
     }
@@ -149,37 +187,117 @@ public class OrbitManager : MonoBehaviour
             return;
         }
 
+        // Initialize body trails
         bodyTrails = new Dictionary<long, TrailData>();
-        queryPositions = new FfiVec3[simulationManager.data.bodies.Count];
+        bodyQueryPositions = new FfiVec3[simulationManager.data.bodies.Count];
 
-        // Create trail objects for each body
+        // Create trail objects for each celestial body
         for (int i = 0; i < simulationManager.data.bodies.Count; i++)
         {
             var bodyData = simulationManager.data.bodies[i];
             CreateTrailForBody(bodyData);
         }
 
+        // Initialize ship trails
+        InitializeShipTrails();
+
         isInitialized = true;
-        Debug.Log($"OrbitManager: Initialized trails for {bodyTrails.Count} bodies");
+        Debug.Log($"OrbitManager: Initialized trails for {bodyTrails.Count} bodies and {shipTrails.Count} ships");
+    }
+
+    private void InitializeShipTrails()
+    {
+        shipTrails = new Dictionary<long, TrailData>();
+
+        if (simulationManager.data.ships != null && simulationManager.data.ships.Count > 0)
+        {
+            // Initialize arrays for ship queries
+            int shipCount = simulationManager.data.ships.Count;
+            shipQueryPositions = new FfiVec3[shipCount];
+            shipQueryVelocities = new FfiVec3[shipCount];
+            shipQueryIds = new ulong[shipCount];
+            lastKnownShipCount = shipCount;
+
+            // Create trail objects for each ship
+            for (int i = 0; i < simulationManager.data.ships.Count; i++)
+            {
+                var shipData = simulationManager.data.ships[i];
+                CreateTrailForShip(shipData);
+            }
+        }
+        else
+        {
+            lastKnownShipCount = 0;
+        }
+    }
+
+    private void CheckAndUpdateShipTrails()
+    {
+        int currentShipCount = simulationManager.data.ships?.Count ?? 0;
+
+        if (currentShipCount != lastKnownShipCount)
+        {
+            Debug.Log($"Ship count changed from {lastKnownShipCount} to {currentShipCount}, reinitializing ship trails");
+
+            // Clean up existing ship trails
+            CleanupShipTrails();
+
+            // Reinitialize with new count
+            InitializeShipTrails();
+        }
+    }
+
+    private void CleanupShipTrails()
+    {
+        if (shipTrails != null)
+        {
+            foreach (var trailData in shipTrails.Values)
+            {
+                if (trailData.pastTrailObj != null)
+                    DestroyImmediate(trailData.pastTrailObj);
+                if (trailData.futureTrailObj != null)
+                    DestroyImmediate(trailData.futureTrailObj);
+            }
+            shipTrails.Clear();
+        }
     }
 
     private void CreateTrailForBody(BodyData bodyData)
     {
-        var trailData = new TrailData(bodyData.name, bodyData.id);
+        var trailData = new TrailData(bodyData.name, bodyData.id, false);
 
-        // Create past trail object - MODIFIED
+        // Create past trail object
         trailData.pastTrailObj = new GameObject($"{bodyData.name}_PastTrail");
         trailData.pastTrailObj.transform.SetParent(this.transform);
         trailData.pastCustomRenderer = trailData.pastTrailObj.AddComponent<CustomLineRenderer>();
         SetupCustomLineRenderer(trailData.pastCustomRenderer, past_color, pastTrailMaterial);
 
-        // Create future trail object - MODIFIED
+        // Create future trail object
         trailData.futureTrailObj = new GameObject($"{bodyData.name}_FutureTrail");
         trailData.futureTrailObj.transform.SetParent(this.transform);
         trailData.futureCustomRenderer = trailData.futureTrailObj.AddComponent<CustomLineRenderer>();
         SetupCustomLineRenderer(trailData.futureCustomRenderer, future_color, futureTrailMaterial);
 
         bodyTrails[bodyData.id] = trailData;
+    }
+
+    private void CreateTrailForShip(ShipData shipData)
+    {
+        var trailData = new TrailData(shipData.name, shipData.id, true);
+
+        // Create past trail object for ship
+        trailData.pastTrailObj = new GameObject($"{shipData.name}_Ship_PastTrail");
+        trailData.pastTrailObj.transform.SetParent(this.transform);
+        trailData.pastCustomRenderer = trailData.pastTrailObj.AddComponent<CustomLineRenderer>();
+        SetupCustomLineRenderer(trailData.pastCustomRenderer, ship_past_color, pastTrailMaterial);
+
+        // Create future trail object for ship
+        trailData.futureTrailObj = new GameObject($"{shipData.name}_Ship_FutureTrail");
+        trailData.futureTrailObj.transform.SetParent(this.transform);
+        trailData.futureCustomRenderer = trailData.futureTrailObj.AddComponent<CustomLineRenderer>();
+        SetupCustomLineRenderer(trailData.futureCustomRenderer, ship_future_color, futureTrailMaterial);
+
+        shipTrails[shipData.id] = trailData;
     }
 
     private void SetupCustomLineRenderer(CustomLineRenderer clr, Color color, Material material)
@@ -197,17 +315,32 @@ public class OrbitManager : MonoBehaviour
 
     private void UpdateAllTrails(double currentSimTime)
     {
+        // Update celestial body trails
         foreach (var trailData in bodyTrails.Values)
         {
             if (!trailData.isInitialBuildComplete)
             {
-                // Initial complete build
                 BuildCompleteTrail(trailData, currentSimTime);
                 trailData.isInitialBuildComplete = true;
             }
             else
             {
-                // Incremental updates
+                UpdateTrailIncremental(trailData, currentSimTime);
+            }
+
+            RefreshCustomRenderers(trailData);
+        }
+
+        // Update ship trails
+        foreach (var trailData in shipTrails.Values)
+        {
+            if (!trailData.isInitialBuildComplete)
+            {
+                BuildCompleteTrail(trailData, currentSimTime);
+                trailData.isInitialBuildComplete = true;
+            }
+            else
+            {
                 UpdateTrailIncremental(trailData, currentSimTime);
             }
 
@@ -217,7 +350,7 @@ public class OrbitManager : MonoBehaviour
 
     private void BuildCompleteTrail(TrailData trailData, double currentSimTime)
     {
-        Debug.Log($"Building complete trail for {trailData.bodyName}");
+        Debug.Log($"Building complete trail for {trailData.bodyName} ({(trailData.isShip ? "Ship" : "Body")})");
 
         // Build past trail
         BuildPastTrail(trailData, currentSimTime);
@@ -236,7 +369,7 @@ public class OrbitManager : MonoBehaviour
         // Sample from oldest to newest (for proper ordering)
         for (double t = startTime; t <= currentSimTime; t += SAMPLING_INTERVAL_SIM_TIME)
         {
-            if (SamplePositionAtTime(t, trailData.bodyId, out Vector3 position))
+            if (SamplePositionAtTime(t, trailData.bodyId, trailData.isShip, out Vector3 position))
             {
                 trailData.pastPoints.Add(new TrajectoryPoint(position, t));
             }
@@ -257,7 +390,7 @@ public class OrbitManager : MonoBehaviour
         // Sample from current to furthest future
         for (double t = currentSimTime + SAMPLING_INTERVAL_SIM_TIME; t <= endTime; t += SAMPLING_INTERVAL_SIM_TIME)
         {
-            if (SamplePositionAtTime(t, trailData.bodyId, out Vector3 position))
+            if (SamplePositionAtTime(t, trailData.bodyId, trailData.isShip, out Vector3 position))
             {
                 trailData.futurePoints.Add(new TrajectoryPoint(position, t));
             }
@@ -298,7 +431,7 @@ public class OrbitManager : MonoBehaviour
              queryTime >= pastLimit;
              queryTime -= SAMPLING_INTERVAL_SIM_TIME)
         {
-            if (SamplePositionAtTime(queryTime, trailData.bodyId, out Vector3 position))
+            if (SamplePositionAtTime(queryTime, trailData.bodyId, trailData.isShip, out Vector3 position))
             {
                 newOldPoints.Insert(0, new TrajectoryPoint(position, queryTime));
             }
@@ -320,7 +453,7 @@ public class OrbitManager : MonoBehaviour
 
         if (!hasCurrentPosition)
         {
-            if (SamplePositionAtTime(currentSimTime, trailData.bodyId, out Vector3 currentPos))
+            if (SamplePositionAtTime(currentSimTime, trailData.bodyId, trailData.isShip, out Vector3 currentPos))
             {
                 trailData.pastPoints.Add(new TrajectoryPoint(currentPos, currentSimTime));
             }
@@ -351,7 +484,7 @@ public class OrbitManager : MonoBehaviour
              queryTime <= futureLimit;
              queryTime += SAMPLING_INTERVAL_SIM_TIME)
         {
-            if (SamplePositionAtTime(queryTime, trailData.bodyId, out Vector3 position))
+            if (SamplePositionAtTime(queryTime, trailData.bodyId, trailData.isShip, out Vector3 position))
             {
                 trailData.futurePoints.Add(new TrajectoryPoint(position, queryTime));
             }
@@ -380,7 +513,7 @@ public class OrbitManager : MonoBehaviour
         }
     }
 
-    private bool SamplePositionAtTime(double simTime, long bodyId, out Vector3 worldPosition)
+    private bool SamplePositionAtTime(double simTime, long objectId, bool isShip, out Vector3 worldPosition)
     {
         worldPosition = Vector3.zero;
 
@@ -389,24 +522,58 @@ public class OrbitManager : MonoBehaviour
         if (simPtr == IntPtr.Zero)
             return false;
 
+        if (isShip)
+        {
+            return SampleShipPositionAtTime(simPtr, simTime, objectId, out worldPosition);
+        }
+        else
+        {
+            return SampleBodyPositionAtTime(simPtr, simTime, objectId, out worldPosition);
+        }
+    }
+
+    private bool SampleBodyPositionAtTime(IntPtr simPtr, double simTime, long bodyId, out Vector3 worldPosition)
+    {
+        worldPosition = Vector3.zero;
+
         // Query positions from simulation
-        ulong positionCount = simulation_get_all_celestials_positions_at_time(simPtr, simTime, queryPositions, (ulong)queryPositions.Length);
+        ulong positionCount = simulation_get_all_celestials_positions_at_time(simPtr, simTime, bodyQueryPositions, (ulong)bodyQueryPositions.Length);
 
         if (positionCount == 0)
             return false;
 
         // Find the position for our specific body
-        // Assuming bodies are in the same order as in SimulationData
         int bodyIndex = FindBodyIndex(bodyId);
         if (bodyIndex < 0 || bodyIndex >= (int)positionCount)
             return false;
 
         // Convert from AU to Unity world coordinates
-        var pos = queryPositions[bodyIndex];
+        var pos = bodyQueryPositions[bodyIndex];
         worldPosition = new Vector3(
             (float)(pos.x * simulationManager.worldScale),
             (float)(pos.y * simulationManager.worldScale),
             (float)(pos.z * simulationManager.worldScale)
+        );
+
+        return true;
+    }
+
+    private bool SampleShipPositionAtTime(IntPtr simPtr, double simTime, long shipId, out Vector3 worldPosition)
+    {
+        worldPosition = Vector3.zero;
+
+        // Use single ship query for precision
+        FfiVec3 position, velocity;
+        uint result = simulation_get_single_ship_position_and_velocity_at_time(simPtr, (ulong)shipId, simTime, out position, out velocity);
+
+        if (result == 0)
+            return false;
+
+        // Convert from AU to Unity world coordinates
+        worldPosition = new Vector3(
+            (float)(position.x * simulationManager.worldScale),
+            (float)(position.y * simulationManager.worldScale),
+            (float)(position.z * simulationManager.worldScale)
         );
 
         return true;
@@ -422,7 +589,7 @@ public class OrbitManager : MonoBehaviour
         return -1;
     }
 
-    private void RefreshCustomRenderers(TrailData trailData)  // CHANGED: Was RefreshLineRenderers
+    private void RefreshCustomRenderers(TrailData trailData)
     {
         // Update past trail custom renderer
         var pastPositions = trailData.GetPastPositions();
@@ -470,7 +637,7 @@ public class OrbitManager : MonoBehaviour
 
     void OnDestroy()
     {
-        // Clean up trail objects
+        // Clean up body trail objects
         if (bodyTrails != null)
         {
             foreach (var trailData in bodyTrails.Values)
@@ -482,5 +649,8 @@ public class OrbitManager : MonoBehaviour
             }
             bodyTrails.Clear();
         }
+
+        // Clean up ship trail objects
+        CleanupShipTrails();
     }
 }

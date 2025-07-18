@@ -72,18 +72,54 @@ public class SimulationManager : MonoBehaviour
 
     [DllImport(DllName)]
     private static extern ulong simulation_get_all_celestials_positions_at_time(IntPtr simPtr, double t, [Out] FfiVec3[] out_positions, ulong len);
+
+    [DllImport(DllName)]
+    private static extern ulong simulation_add_ship(
+        IntPtr simPtr,
+        FfiBody ship
+    );
+
+    [DllImport(DllName)]
+    private static extern uint simulation_remove_ship(
+        IntPtr simPtr,
+        ulong shipId
+    );
+
+    [DllImport(DllName)]
+    private static extern uint simulation_get_single_ship_position_and_velocity_at_time(
+        IntPtr simPtr,
+        ulong shipId,
+        double t,
+        out FfiVec3 outPosition,
+        out FfiVec3 outVelocity
+    );
+
+    [DllImport(DllName)]
+    private static extern ulong simulation_get_all_ships_positions_and_velocities_at_time(
+        IntPtr simPtr,
+        double t,
+        [Out] FfiVec3[] outPositions,
+        [Out] FfiVec3[] outVelocities,
+        [Out] ulong[] outShipIds,
+        ulong bufferCapacity
+    );
+
     #endregion
 
     #region Runtime Variables
     private IntPtr simulationPtr;
     // We can use a List here because the order from SimulationData is preserved.
     public static List<GameObject> bodyGameObjects;
+    public static List<GameObject> shipGameObjects;
     private FfiVec3[] positions_from_ffi;
+    private FfiVec3[] ship_positions_from_ffi;
+    private FfiVec3[] ship_velocities_from_ffi;
+    private ulong[] ship_ids_from_ffi;
 
     public double current_gametime_by_sim_time = 0.0;
     public double current_gametime_by_second = 0.0;
     public double furthest_predict_time_by_sim_time = 0.0;
-    public double prolong_day_count = 10.0;
+    public double prolong_day_count = 30.0;
 
     // 實際的未來長度->prolong_day_count 決定
     // 實際的過去長度->根據未來長度 dt長度 還有多項式的最大段數限制間接決定
@@ -94,8 +130,6 @@ public class SimulationManager : MonoBehaviour
 
     void Start()
     {
-
-
         if (data == null)
         {
             Debug.LogError("SimulationData is not assigned! Please create a data asset and assign it in the Inspector.");
@@ -116,22 +150,26 @@ public class SimulationManager : MonoBehaviour
     {
         if (simulationPtr == IntPtr.Zero) return;
 
-
-        // // 2. Check if we need to ask the simulation to compute more of the trajectory
-
-
-        // 3. Get the interpolated positions for the current game time
+        // 1. Get the interpolated positions for celestial bodies at the current game time
         ulong positions_count = simulation_get_all_celestials_positions_at_time(simulationPtr, current_gametime_by_sim_time, positions_from_ffi, (ulong)positions_from_ffi.Length);
-        // Debug.Log(positions_from_ffi);
-        // Debug.Log((ulong)positions_from_ffi.Length);
 
-        UpdateGameObjects();
+        // 2. Get the interpolated positions and velocities for ships at the current game time
+        ulong ships_count = simulation_get_all_ships_positions_and_velocities_at_time(
+            simulationPtr,
+            current_gametime_by_sim_time,
+            ship_positions_from_ffi,
+            ship_velocities_from_ffi,
+            ship_ids_from_ffi,
+            (ulong)ship_positions_from_ffi.Length
+        );
 
+        // 3. Update GameObject positions
+        UpdateCelestialBodyGameObjects();
+        UpdateShipGameObjects(ships_count);
+
+        // 4. Prolong trajectory for future simulation
         furthest_predict_time_by_sim_time = current_gametime_by_sim_time + prolong_day_count * dt_by_sim_time;
         simulation_prolong_all_trajectory(simulationPtr, furthest_predict_time_by_sim_time);
-        // Debug.Log(a);
-        // Debug.Log($"ask prolong to {furthest_predict_time_by_sim_time:F8} sim time units");
-
     }
 
     void OnDestroy()
@@ -146,7 +184,6 @@ public class SimulationManager : MonoBehaviour
 
     private void InitializeSimulation()
     {
-
         var initialBodies = data.bodies.Select(b =>
         {
             double vel_x = b.initialVelocity_au_per_day.x / SIM_TIME_UNITS_PER_DAY;
@@ -162,7 +199,7 @@ public class SimulationManager : MonoBehaviour
             };
         }).ToArray();
 
-        // --- 2. Create Rust Simulation Instance ---
+        // --- 1. Create Rust Simulation Instance ---
         ulong bodyCount = (ulong)initialBodies.Length;
         simulationPtr = simulation_create(
             initialBodies,
@@ -179,13 +216,40 @@ public class SimulationManager : MonoBehaviour
 
         Debug.Log($"Rust simulation created. Pointer: {simulationPtr}, Bodies: {bodyCount}, dt (sim units): {dt_by_sim_time:G4}");
 
+        // --- 2. Add ships to the simulation ---
+        var initialShips = data.ships.Select(s =>
+        {
+            double vel_x = s.initialVelocity_au_per_day.x / SIM_TIME_UNITS_PER_DAY;
+            double vel_y = s.initialVelocity_au_per_day.y / SIM_TIME_UNITS_PER_DAY;
+            double vel_z = s.initialVelocity_au_per_day.z / SIM_TIME_UNITS_PER_DAY;
+
+            return new FfiBody
+            {
+                position = new FfiVec3 { x = s.initialPosition_au.x, y = s.initialPosition_au.y, z = s.initialPosition_au.z },
+                velocity = new FfiVec3 { x = vel_x, y = vel_y, z = vel_z },
+                mass = s.mass_solar_masses,
+                id = (ulong)s.id,
+            };
+        }).ToArray();
+
+        for (int i = 0; i < initialShips.Length; i++)
+        {
+            var ship = initialShips[i];
+            ulong shipId = simulation_add_ship(simulationPtr, ship);
+            if (shipId == 0)
+            {
+                Debug.LogError($"Failed to add ship {i} with ID {ship.id}. Check console for errors from the DLL.");
+            }
+            else
+            {
+                Debug.Log($"Ship {i} added with ID: {shipId}");
+            }
+        }
+
         // --- 3. Initial Trajectory Calculation ---
         simulation_prolong_all_trajectory(simulationPtr, prolong_day_count * dt_by_sim_time);
-        // Debug.Log($"ask prolong to {prolong_day_count * dt_by_sim_time:F8} sim time units");
-        
 
-
-        // --- 4. Prepare Unity Visualization ---
+        // --- 4. Prepare Unity Visualization for Celestial Bodies ---
         bodyGameObjects = new List<GameObject>((int)bodyCount);
         positions_from_ffi = new FfiVec3[bodyCount];
 
@@ -225,11 +289,52 @@ public class SimulationManager : MonoBehaviour
 
             bodyGameObjects.Add(bodyObject);
         }
+
+        // --- 5. Prepare Unity Visualization for Ships ---
+        shipGameObjects = new List<GameObject>(data.ships.Count);
+        ship_positions_from_ffi = new FfiVec3[data.ships.Count];
+        ship_velocities_from_ffi = new FfiVec3[data.ships.Count];
+        ship_ids_from_ffi = new ulong[data.ships.Count];
+
+        foreach (var shipData in data.ships)
+        {
+            GameObject shipObject;
+            Vector3 initialPos_world = new Vector3(
+                (float)(shipData.initialPosition_au.x * worldScale),
+                (float)(shipData.initialPosition_au.y * worldScale),
+                (float)(shipData.initialPosition_au.z * worldScale)
+            );
+
+            if (data.bodyPrefab != null)
+            {
+                shipObject = Instantiate(data.bodyPrefab, initialPos_world, Quaternion.identity, this.transform);
+            }
+            else
+            {
+                shipObject = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                shipObject.transform.position = initialPos_world;
+                shipObject.transform.SetParent(this.transform);
+            }
+
+            shipObject.name = $"{shipData.name} (Ship ID: {shipData.id})";
+
+            float radiusInWorldUnits = (float)(shipData.radius_km / KM_PER_AU) * worldScale;
+            float visualRadius = radiusInWorldUnits * visualRadiusScale;
+            float visualDiameter = visualRadius * 2.0f;
+
+            shipObject.transform.localScale = new Vector3(visualDiameter, visualDiameter, visualDiameter);
+
+            var renderer = shipObject.GetComponent<Renderer>();
+            if (renderer != null)
+            {
+                renderer.material.color = shipData.color;
+            }
+
+            shipGameObjects.Add(shipObject);
+        }
     }
 
-
-
-    private void UpdateGameObjects()
+    private void UpdateCelestialBodyGameObjects()
     {
         for (int i = 0; i < positions_from_ffi.Length; i++)
         {
@@ -243,6 +348,21 @@ public class SimulationManager : MonoBehaviour
                     (float)(pos.z * worldScale)
                 );
             }
+        }
+    }
+
+    private void UpdateShipGameObjects(ulong shipsCount)
+    {
+        // Update ship positions based on the returned data from FFI
+        for (int i = 0; i < (int)shipsCount && i < shipGameObjects.Count; i++)
+        {
+            var pos = ship_positions_from_ffi[i];
+            var go = shipGameObjects[i];
+            go.transform.position = new Vector3(
+                (float)(pos.x * worldScale),
+                (float)(pos.y * worldScale),
+                (float)(pos.z * worldScale)
+            );
         }
     }
 

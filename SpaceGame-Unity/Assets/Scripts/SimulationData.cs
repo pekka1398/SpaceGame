@@ -5,6 +5,7 @@ using UnityEngine;
 public class SimulationData : ScriptableObject
 {
     public List<BodyData> bodies;
+    public List<ShipData> ships;
     public GameObject bodyPrefab;
 }
 
@@ -12,8 +13,19 @@ public class SimulationData : ScriptableObject
 public class BodyData
 {
     public string name = "New Body";
-    public long id; 
-    public double mass_solar_masses = 1.0; 
+    public long id;
+    public double mass_solar_masses = 1.0;
+    public double radius_km = 696340;
+    public Color color = Color.white;
+    public Vector3d initialPosition_au;
+    public Vector3d initialVelocity_au_per_day;
+}
+[System.Serializable]
+public class ShipData
+{
+    public string name = "New Ship";
+    public long id;
+    public double mass_solar_masses = 1.0;
     public double radius_km = 696340;
     public Color color = Color.white;
     public Vector3d initialPosition_au;

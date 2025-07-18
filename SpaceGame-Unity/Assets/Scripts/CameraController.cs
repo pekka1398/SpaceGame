@@ -5,33 +5,36 @@ public class CameraController : MonoBehaviour
     [Header("Camera Settings")]
     [Tooltip("Default distance when switching to a new target")]
     public float defaultDistance = 10f;
-    
+
     [Tooltip("Minimum allowed distance from target")]
     public float minDistance = 1f;
-    
+
     [Tooltip("Mouse sensitivity for camera rotation")]
     public float mouseSensitivity = 2f;
-    
+
     [Tooltip("Mouse wheel sensitivity for zooming")]
     public float zoomSensitivity = 1f;
 
-    [Header("Target Settings")]
-    [Tooltip("ID of the body to target when the game starts")]
-    public int first_surrounding_body_id = 0;
-
     [Header("Debug")]
     [Tooltip("Currently targeted body ID (can be modified in inspector)")]
-    public int camera_current_surrounding_body_id = -1;
+    public int camera_current_surrounding_body_id = 0;
+
+    [Tooltip("Currently targeted ship ID (can be modified in inspector)")]
+    public int camera_current_surrounding_ship_id = 0;
+
+    [Tooltip("Current target type (0=None, 1=Body, 2=Ship)")]
+    public int current_target_type = 0; // 0=None, 1=Body, 2=Ship
 
     #region Private Variables
     // Spherical coordinates relative to target
     private float radius;
     private float theta; // Horizontal angle (unlimited rotation)
     private float phi;   // Vertical angle (clamped to prevent flipping)
-    
+
     // Current target
     private GameObject currentTarget;
-    
+    private bool isTargetingShip = false; // Track if current target is a ship
+
     // Transition state
     private bool isTransitioning = false;
     private Vector3 transitionStartPos;
@@ -40,15 +43,15 @@ public class CameraController : MonoBehaviour
     private Quaternion transitionTargetRot;
     private float transitionProgress;
     private const float TRANSITION_DURATION = 1.5f;
-    
+
     // Input state
     private bool isRightMouseDown = false;
     private Vector3 lastMousePosition;
-    
+
     // Angle limits
     private const float PHI_MIN = -80f;
     private const float PHI_MAX = 80f;
-    
+
     // Distance tracking for UI events
     private float lastReportedDistance = -1f;
     private const float DISTANCE_REPORT_THRESHOLD = 5f; // Report distance changes > 5 units
@@ -56,32 +59,30 @@ public class CameraController : MonoBehaviour
 
     void Start()
     {
-        // Subscribe to UI events - THIS WAS MISSING!
+        // Subscribe to UI events
         UIEvents.OnCelestialBodySelected += OnCelestialBodySelectedFromUI;
-        
-        // Set initial target
-        SetTarget(first_surrounding_body_id);
+        UIEvents.OnShipSelected += OnShipSelectedFromUI;
+
+        // Initialize target state
+        camera_current_surrounding_body_id = 0;
+        camera_current_surrounding_ship_id = -1;
+        current_target_type = 0;
     }
 
     void OnDestroy()
     {
         // Unsubscribe from UI events to prevent memory leaks
         UIEvents.OnCelestialBodySelected -= OnCelestialBodySelectedFromUI;
+        UIEvents.OnShipSelected -= OnShipSelectedFromUI;
     }
 
     void LateUpdate()
     {
-        // Update debug field to match internal state
-        if (currentTarget != null)
-        {
-            camera_current_surrounding_body_id = GetTargetBodyId();
-        }
+        // Update debug fields to match internal state
+        UpdateDebugFields();
 
-        // Handle target selection via inspector change
-        if (camera_current_surrounding_body_id != GetTargetBodyId())
-        {
-            SetTarget(camera_current_surrounding_body_id);
-        }
+        // Handle target selection via inspector changes
+        HandleInspectorTargetChanges();
 
         HandleInput();
         UpdateCamera();
@@ -93,7 +94,75 @@ public class CameraController : MonoBehaviour
     {
         // Handle celestial body selection from UI (icon clicks)
         Debug.Log($"CameraController: Received UI event to target body {bodyId}");
-        SetTarget(bodyId);
+        SetTargetBody(bodyId);
+    }
+
+    void OnShipSelectedFromUI(int shipId)
+    {
+        // Handle ship selection from UI (icon clicks)
+        Debug.Log($"CameraController: Received UI event to target ship {shipId}");
+        SetTargetShip(shipId);
+    }
+    #endregion
+
+    #region Debug Field Management
+    void UpdateDebugFields()
+    {
+        if (isTargetingShip)
+        {
+            camera_current_surrounding_ship_id = GetTargetShipId();
+            camera_current_surrounding_body_id = -1;
+            current_target_type = 2;
+        }
+        else if (currentTarget != null)
+        {
+            camera_current_surrounding_body_id = GetTargetBodyId();
+            camera_current_surrounding_ship_id = -1;
+            current_target_type = 1;
+        }
+        else
+        {
+            camera_current_surrounding_body_id = 0;
+            camera_current_surrounding_ship_id = -1;
+            current_target_type = 0;
+        }
+    }
+
+    void HandleInspectorTargetChanges()
+    {
+        // Handle body target changes via inspector
+        if (!isTargetingShip && camera_current_surrounding_body_id != GetTargetBodyId())
+        {
+            if (camera_current_surrounding_body_id >= 0)
+            {
+                SetTargetBody(camera_current_surrounding_body_id);
+            }
+            else
+            {
+                ClearTarget();
+            }
+        }
+
+        // Handle ship target changes via inspector
+        if (isTargetingShip && camera_current_surrounding_ship_id != GetTargetShipId())
+        {
+            if (camera_current_surrounding_ship_id >= 0)
+            {
+                SetTargetShip(camera_current_surrounding_ship_id);
+            }
+            else
+            {
+                ClearTarget();
+            }
+        }
+
+        // Handle switching between body and ship via inspector
+        if (camera_current_surrounding_body_id >= 0 && camera_current_surrounding_ship_id >= 0)
+        {
+            // Both are set, prioritize the one that was changed more recently
+            // For simplicity, prioritize body (clear ship)
+            camera_current_surrounding_ship_id = -1;
+        }
     }
     #endregion
 
@@ -119,13 +188,24 @@ public class CameraController : MonoBehaviour
             Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
             if (Physics.Raycast(ray, out RaycastHit hit))
             {
-                // Try to get body ID from the hit object
+                // Try to get body ID first
                 int bodyId = GetBodyIdFromGameObject(hit.collider.gameObject);
                 if (bodyId >= 0)
                 {
-                    SetTarget(bodyId);
+                    SetTargetBody(bodyId);
                     // Also trigger UI event so UI components know about the selection
                     UIEvents.TriggerCelestialBodySelected(bodyId);
+                    return;
+                }
+
+                // If not a body, try to get ship ID
+                int shipId = GetShipIdFromGameObject(hit.collider.gameObject);
+                if (shipId >= 0)
+                {
+                    SetTargetShip(shipId);
+                    // Also trigger UI event so UI components know about the selection
+                    UIEvents.TriggerShipSelected(shipId);
+                    return;
                 }
             }
         }
@@ -146,14 +226,14 @@ public class CameraController : MonoBehaviour
         if (isRightMouseDown && currentTarget != null)
         {
             Vector3 mouseDelta = Input.mousePosition - lastMousePosition;
-            
+
             // Update spherical coordinates
             theta += mouseDelta.x * mouseSensitivity;
             phi -= mouseDelta.y * mouseSensitivity; // Invert Y for intuitive control
-            
+
             // Clamp phi to prevent camera flipping
             phi = Mathf.Clamp(phi, PHI_MIN, PHI_MAX);
-            
+
             lastMousePosition = Input.mousePosition;
         }
     }
@@ -171,11 +251,12 @@ public class CameraController : MonoBehaviour
         }
     }
 
-    void SetTarget(int bodyId)
+    #region Target Management
+    void SetTargetBody(int bodyId)
     {
         // Validate body ID
-        if (SimulationManager.bodyGameObjects == null || 
-            bodyId < 0 || 
+        if (SimulationManager.bodyGameObjects == null ||
+            bodyId < 0 ||
             bodyId >= SimulationManager.bodyGameObjects.Count)
         {
             Debug.LogWarning($"Invalid body ID: {bodyId}");
@@ -190,12 +271,12 @@ public class CameraController : MonoBehaviour
         }
 
         // If this is the same target, don't do anything
-        if (currentTarget == newTarget) return;
+        if (currentTarget == newTarget && !isTargetingShip) return;
 
         Debug.Log($"Camera targeting body ID: {bodyId} ({newTarget.name})");
 
         currentTarget = newTarget;
-        camera_current_surrounding_body_id = bodyId;
+        isTargetingShip = false;
 
         // Trigger camera target changed event for UI coordination
         UIEvents.TriggerCameraTargetChanged(bodyId);
@@ -203,6 +284,47 @@ public class CameraController : MonoBehaviour
         // Start smooth transition
         StartTransition();
     }
+
+    void SetTargetShip(int shipId)
+    {
+        // Validate ship ID
+        if (SimulationManager.shipGameObjects == null ||
+            shipId < 0 ||
+            shipId >= SimulationManager.shipGameObjects.Count)
+        {
+            Debug.LogWarning($"Invalid ship ID: {shipId}");
+            return;
+        }
+
+        GameObject newTarget = SimulationManager.shipGameObjects[shipId];
+        if (newTarget == null)
+        {
+            Debug.LogWarning($"Ship GameObject at index {shipId} is null");
+            return;
+        }
+
+        // If this is the same target, don't do anything
+        if (currentTarget == newTarget && isTargetingShip) return;
+
+        Debug.Log($"Camera targeting ship ID: {shipId} ({newTarget.name})");
+
+        currentTarget = newTarget;
+        isTargetingShip = true;
+
+        // Trigger camera target changed event for UI coordination
+        UIEvents.TriggerCameraTargetChangedToShip(shipId);
+
+        // Start smooth transition
+        StartTransition();
+    }
+
+    void ClearTarget()
+    {
+        Debug.Log("Camera target cleared");
+        currentTarget = null;
+        isTargetingShip = false;
+    }
+    #endregion
 
     void StartTransition()
     {
@@ -256,7 +378,7 @@ public class CameraController : MonoBehaviour
 
         // Smooth interpolation
         float smoothProgress = Mathf.SmoothStep(0f, 1f, transitionProgress);
-        
+
         // Update target position for moving objects
         Vector3 sphericalOffset = SphericalToCartesian(radius, theta, phi);
         Vector3 updatedTargetPos = currentTarget.transform.position + sphericalOffset;
@@ -286,7 +408,7 @@ public class CameraController : MonoBehaviour
         if (currentTarget != null)
         {
             float currentDistance = Vector3.Distance(transform.position, currentTarget.transform.position);
-            
+
             if (lastReportedDistance < 0 || Mathf.Abs(currentDistance - lastReportedDistance) > DISTANCE_REPORT_THRESHOLD)
             {
                 lastReportedDistance = currentDistance;
@@ -310,6 +432,7 @@ public class CameraController : MonoBehaviour
         return new Vector3(x, y, z);
     }
 
+    #region GameObject ID Utilities
     int GetBodyIdFromGameObject(GameObject obj)
     {
         // Find the index of this GameObject in the bodyGameObjects list
@@ -326,22 +449,93 @@ public class CameraController : MonoBehaviour
         return -1; // Not found
     }
 
+    int GetShipIdFromGameObject(GameObject obj)
+    {
+        // Find the index of this GameObject in the shipGameObjects list
+        if (SimulationManager.shipGameObjects != null)
+        {
+            for (int i = 0; i < SimulationManager.shipGameObjects.Count; i++)
+            {
+                if (SimulationManager.shipGameObjects[i] == obj)
+                {
+                    return i;
+                }
+            }
+        }
+        return -1; // Not found
+    }
+
     int GetTargetBodyId()
     {
-        if (currentTarget == null) return -1;
+        if (currentTarget == null || isTargetingShip) return -1;
         return GetBodyIdFromGameObject(currentTarget);
     }
+
+    int GetTargetShipId()
+    {
+        if (currentTarget == null || !isTargetingShip) return -1;
+        return GetShipIdFromGameObject(currentTarget);
+    }
+    #endregion
+
+    #region Public API
+    /// <summary>
+    /// Get the currently targeted body ID (-1 if not targeting a body).
+    /// </summary>
+    public int GetCurrentBodyTarget()
+    {
+        return isTargetingShip ? -1 : GetTargetBodyId();
+    }
+
+    /// <summary>
+    /// Get the currently targeted ship ID (-1 if not targeting a ship).
+    /// </summary>
+    public int GetCurrentShipTarget()
+    {
+        return isTargetingShip ? GetTargetShipId() : -1;
+    }
+
+    /// <summary>
+    /// Check if camera is currently targeting a ship.
+    /// </summary>
+    public bool IsTargetingShip()
+    {
+        return isTargetingShip && currentTarget != null;
+    }
+
+    /// <summary>
+    /// Check if camera is currently targeting a celestial body.
+    /// </summary>
+    public bool IsTargetingBody()
+    {
+        return !isTargetingShip && currentTarget != null;
+    }
+
+    /// <summary>
+    /// Get the current target GameObject (can be body or ship).
+    /// </summary>
+    public GameObject GetCurrentTarget()
+    {
+        return currentTarget;
+    }
+    #endregion
 
     void OnDrawGizmosSelected()
     {
         // Draw debug information in Scene view
         if (currentTarget != null)
         {
-            Gizmos.color = Color.yellow;
+            // Use different colors for ships and bodies
+            Gizmos.color = isTargetingShip ? Color.cyan : Color.yellow;
             Gizmos.DrawWireSphere(currentTarget.transform.position, minDistance);
-            
-            Gizmos.color = Color.red;
+
+            Gizmos.color = isTargetingShip ? Color.magenta : Color.red;
             Gizmos.DrawLine(transform.position, currentTarget.transform.position);
+
+            // Draw target type indicator
+            Vector3 targetPos = currentTarget.transform.position;
+            Gizmos.color = isTargetingShip ? Color.cyan : Color.yellow;
+            Gizmos.DrawCube(targetPos + Vector3.up * 2f, Vector3.one * 0.5f);
         }
     }
 }

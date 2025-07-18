@@ -4,33 +4,41 @@ using UnityEngine.UI;
 /// <summary>
 /// Central UI coordinator that manages all UI components and global UI input.
 /// This is the main entry point for the UI system.
+/// Supports both celestial bodies and ships.
 /// </summary>
 public class UIManager : MonoBehaviour
 {
     [Header("UI Components")]
     [Tooltip("Reference to the celestial body icon overlay component")]
     public CelestialBodyIconOverlay iconOverlay;
-    
+
     [Tooltip("Reference to the time control UI component")]
     public TimeControlUI timeControlUI;
-    
+
     [Header("UI Containers")]
     [Tooltip("Parent transform for HUD elements")]
     public Transform hudParent;
-    
+
     [Tooltip("Main UI Canvas - will be created automatically if not assigned")]
     public Canvas mainUICanvas;
 
     [Header("Input Settings")]
     [Tooltip("Key to toggle celestial body icons on/off")]
     public KeyCode iconToggleKey = KeyCode.M;
-    
+
     [Tooltip("Key to toggle future minimap (reserved for future use)")]
     public KeyCode minimapToggleKey = KeyCode.N;
 
     [Header("UI State")]
     [Tooltip("Current visibility state of icon overlay")]
     [SerializeField] private bool iconOverlayVisible = true;
+
+    [Header("Selection State")]
+    [Tooltip("Currently selected celestial body ID (-1 if none)")]
+    [SerializeField] private int selectedBodyId = -1;
+
+    [Tooltip("Currently selected ship ID (-1 if none)")]
+    [SerializeField] private int selectedShipId = -1;
 
     #region Singleton Pattern (Optional)
     public static UIManager Instance { get; private set; }
@@ -56,7 +64,7 @@ public class UIManager : MonoBehaviour
     void Start()
     {
         SetupEventSubscriptions();
-        
+
         // Initialize UI components
         if (iconOverlay != null)
         {
@@ -88,14 +96,14 @@ public class UIManager : MonoBehaviour
         {
             GameObject hudParentGO = new GameObject("HUD Container");
             hudParentGO.transform.SetParent(mainUICanvas.transform, false);
-            
+
             // Setup as full-screen container
             RectTransform hudRect = hudParentGO.AddComponent<RectTransform>();
             hudRect.anchorMin = Vector2.zero;
             hudRect.anchorMax = Vector2.one;
             hudRect.offsetMin = Vector2.zero;
             hudRect.offsetMax = Vector2.zero;
-            
+
             hudParent = hudParentGO.transform;
         }
 
@@ -126,21 +134,21 @@ public class UIManager : MonoBehaviour
     {
         GameObject canvasGO = new GameObject("Main UI Canvas");
         canvasGO.transform.SetParent(this.transform, false);
-        
+
         mainUICanvas = canvasGO.AddComponent<Canvas>();
         mainUICanvas.renderMode = RenderMode.ScreenSpaceOverlay;
         mainUICanvas.sortingOrder = 100; // Render on top of everything
-        
+
         // Add CanvasScaler for responsive UI
         CanvasScaler scaler = canvasGO.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920, 1080);
         scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
         scaler.matchWidthOrHeight = 0.5f;
-        
+
         // Add GraphicRaycaster for UI interactions
         canvasGO.AddComponent<GraphicRaycaster>();
-        
+
         Debug.Log("Main UI Canvas created automatically");
     }
 
@@ -149,7 +157,7 @@ public class UIManager : MonoBehaviour
         // Create time control panel container
         GameObject timeControlGO = new GameObject("Time Control Panel");
         timeControlGO.transform.SetParent(hudParent, false);
-        
+
         // Setup as a panel positioned at top-left
         RectTransform panelRect = timeControlGO.AddComponent<RectTransform>();
         panelRect.anchorMin = new Vector2(0, 1);
@@ -170,7 +178,7 @@ public class UIManager : MonoBehaviour
         timeScaleTextRect.anchorMax = new Vector2(1, 1);
         timeScaleTextRect.offsetMin = new Vector2(10, 5);
         timeScaleTextRect.offsetMax = new Vector2(-10, -5);
-        
+
         Text timeScaleText = timeScaleTextGO.AddComponent<Text>();
         timeScaleText.text = "Time Scale: 1.0x";
         timeScaleText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
@@ -185,7 +193,7 @@ public class UIManager : MonoBehaviour
         globalTimeTextRect.anchorMax = new Vector2(1, 0.6f);
         globalTimeTextRect.offsetMin = new Vector2(10, 5);
         globalTimeTextRect.offsetMax = new Vector2(-10, -5);
-        
+
         Text globalTimeText = globalTimeTextGO.AddComponent<Text>();
         globalTimeText.text = "Time: 0.0s";
         globalTimeText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
@@ -292,15 +300,15 @@ public class UIManager : MonoBehaviour
     public void ToggleIconOverlay()
     {
         iconOverlayVisible = !iconOverlayVisible;
-        
+
         if (iconOverlay != null)
         {
             iconOverlay.SetVisible(iconOverlayVisible);
         }
-        
+
         // Trigger global event for other systems that might care
         UIEvents.TriggerIconOverlayToggled(iconOverlayVisible);
-        
+
         Debug.Log($"Icon overlay toggled: {(iconOverlayVisible ? "ON" : "OFF")}");
     }
 
@@ -312,12 +320,12 @@ public class UIManager : MonoBehaviour
         if (iconOverlayVisible != visible)
         {
             iconOverlayVisible = visible;
-            
+
             if (iconOverlay != null)
             {
                 iconOverlay.SetVisible(iconOverlayVisible);
             }
-            
+
             UIEvents.TriggerIconOverlayToggled(iconOverlayVisible);
         }
     }
@@ -336,8 +344,10 @@ public class UIManager : MonoBehaviour
     {
         // Subscribe to UI events for coordination
         UIEvents.OnCelestialBodySelected += OnCelestialBodySelected;
+        UIEvents.OnShipSelected += OnShipSelected;
         UIEvents.OnCameraTargetChanged += OnCameraTargetChanged;
-        
+        UIEvents.OnCameraTargetChangedToShip += OnCameraTargetChangedToShip;
+
         // Future: Subscribe to more events as needed
     }
 
@@ -345,23 +355,103 @@ public class UIManager : MonoBehaviour
     {
         // Unsubscribe from events to prevent memory leaks
         UIEvents.OnCelestialBodySelected -= OnCelestialBodySelected;
+        UIEvents.OnShipSelected -= OnShipSelected;
         UIEvents.OnCameraTargetChanged -= OnCameraTargetChanged;
+        UIEvents.OnCameraTargetChangedToShip -= OnCameraTargetChangedToShip;
     }
 
     void OnCelestialBodySelected(int bodyId)
     {
-        // UIManager can coordinate responses to celestial body selection
-        // For example, update multiple UI panels, play sounds, etc.
+        // UIManager coordinates responses to celestial body selection
+        selectedBodyId = bodyId;
+        selectedShipId = -1; // Clear ship selection when body is selected
+
         Debug.Log($"UIManager: Celestial body {bodyId} selected");
-        
+
+        // Trigger camera target change for celestial body
+        UIEvents.TriggerCameraTargetChanged(bodyId);
+
         // Future: Update information panels, minimap focus, etc.
+    }
+
+    void OnShipSelected(int shipId)
+    {
+        // UIManager coordinates responses to ship selection
+        selectedShipId = shipId;
+        selectedBodyId = -1; // Clear body selection when ship is selected
+
+        Debug.Log($"UIManager: Ship {shipId} selected");
+
+        // Trigger camera target change for ship
+        UIEvents.TriggerCameraTargetChangedToShip(shipId);
+
+        // Future: Update ship information panels, trajectory display, etc.
     }
 
     void OnCameraTargetChanged(int bodyId)
     {
-        // Respond to camera target changes
-        // Future: Update UI to reflect new camera target
+        // Respond to camera target changes to celestial bodies
         Debug.Log($"UIManager: Camera target changed to body {bodyId}");
+
+        // Future: Update UI to reflect new camera target
+        // - Update target name display
+        // - Highlight selected body in UI
+        // - Update minimap focus
+    }
+
+    void OnCameraTargetChangedToShip(int shipId)
+    {
+        // Respond to camera target changes to ships
+        Debug.Log($"UIManager: Camera target changed to ship {shipId}");
+
+        // Future: Update UI to reflect new ship camera target
+        // - Update target name display
+        // - Show ship information panel
+        // - Update trajectory visualization
+    }
+    #endregion
+
+    #region Selection Management
+    /// <summary>
+    /// Get the currently selected celestial body ID.
+    /// </summary>
+    public int GetSelectedBodyId()
+    {
+        return selectedBodyId;
+    }
+
+    /// <summary>
+    /// Get the currently selected ship ID.
+    /// </summary>
+    public int GetSelectedShipId()
+    {
+        return selectedShipId;
+    }
+
+    /// <summary>
+    /// Check if a celestial body is currently selected.
+    /// </summary>
+    public bool HasSelectedBody()
+    {
+        return selectedBodyId >= 0;
+    }
+
+    /// <summary>
+    /// Check if a ship is currently selected.
+    /// </summary>
+    public bool HasSelectedShip()
+    {
+        return selectedShipId >= 0;
+    }
+
+    /// <summary>
+    /// Clear all selections.
+    /// </summary>
+    public void ClearSelection()
+    {
+        selectedBodyId = -1;
+        selectedShipId = -1;
+        Debug.Log("UIManager: All selections cleared");
     }
     #endregion
 
@@ -392,27 +482,62 @@ public class UIManager : MonoBehaviour
         // Future: Hide specific UI panels
         UIEvents.TriggerUIPanelToggled(panelName, false);
     }
+
+    /// <summary>
+    /// Focus camera on selected body (for future camera system integration).
+    /// </summary>
+    public void FocusCameraOnSelectedBody()
+    {
+        if (HasSelectedBody())
+        {
+            UIEvents.TriggerCameraTargetChanged(selectedBodyId);
+        }
+    }
+
+    /// <summary>
+    /// Focus camera on selected ship (for future camera system integration).
+    /// </summary>
+    public void FocusCameraOnSelectedShip()
+    {
+        if (HasSelectedShip())
+        {
+            UIEvents.TriggerCameraTargetChangedToShip(selectedShipId);
+        }
+    }
     #endregion
 
     #region Debug and Utilities
     [Header("Debug")]
     [SerializeField] private bool showDebugInfo = false;
-    
+
     void OnGUI()
     {
         if (!showDebugInfo) return;
-        
+
         // Debug UI information
-        GUILayout.BeginArea(new Rect(10, 10, 300, 200));
+        GUILayout.BeginArea(new Rect(10, 10, 350, 300));
         GUILayout.Label("UI Manager Debug Info");
         GUILayout.Label($"Icon Overlay: {(iconOverlayVisible ? "VISIBLE" : "HIDDEN")}");
         GUILayout.Label($"Toggle Key: {iconToggleKey}");
-        
+
         if (iconOverlay != null)
         {
-            GUILayout.Label($"Icon Count: {iconOverlay.GetActiveIconCount()}");
+            GUILayout.Label($"Total Icon Count: {iconOverlay.GetActiveIconCount()}");
+            GUILayout.Label($"Body Icons: {iconOverlay.GetActiveBodyIconCount()}");
+            GUILayout.Label($"Ship Icons: {iconOverlay.GetActiveShipIconCount()}");
         }
-        
+
+        GUILayout.Space(10);
+        GUILayout.Label("Selection State:");
+        GUILayout.Label($"Selected Body: {(HasSelectedBody() ? selectedBodyId.ToString() : "None")}");
+        GUILayout.Label($"Selected Ship: {(HasSelectedShip() ? selectedShipId.ToString() : "None")}");
+
+        GUILayout.Space(10);
+        if (GUILayout.Button("Clear Selections"))
+        {
+            ClearSelection();
+        }
+
         GUILayout.EndArea();
     }
     #endregion
