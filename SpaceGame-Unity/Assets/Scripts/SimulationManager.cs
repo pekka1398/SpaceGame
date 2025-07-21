@@ -8,6 +8,9 @@ public class SimulationManager : MonoBehaviour
 {
     [Tooltip("將您的 Simulation Data 設定檔拖曳到此處")]
     public SimulationData data;
+    [Header("Planet Generation")]
+    [Tooltip("Planet generator component for creating textured planets.")]
+    public PlanetGenerator planetGenerator;
 
     #region Unit Conversion Constants
     // 1 年對應的模擬時間單位 (2 * PI)
@@ -248,49 +251,69 @@ public class SimulationManager : MonoBehaviour
 
         // --- 3. Initial Trajectory Calculation ---
         simulation_prolong_all_trajectory(simulationPtr, prolong_day_count * dt_by_sim_time);
-
-        // --- 4. Prepare Unity Visualization for Celestial Bodies ---
+        // --- 4. Enhanced Unity Visualization for Celestial Bodies ---
         bodyGameObjects = new List<GameObject>((int)bodyCount);
         positions_from_ffi = new FfiVec3[bodyCount];
 
-        foreach (var bodyData in data.bodies)
+        // Get planet generator component if not assigned
+        if (planetGenerator == null)
         {
+            planetGenerator = GetComponent<PlanetGenerator>();
+        }
+
+        for (int i = 0; i < data.bodies.Count; i++)
+        {
+            var bodyData = data.bodies[i];
             GameObject bodyObject;
+
             Vector3 initialPos_world = new Vector3(
                 (float)(bodyData.initialPosition_au.x * worldScale),
                 (float)(bodyData.initialPosition_au.y * worldScale),
                 (float)(bodyData.initialPosition_au.z * worldScale)
             );
 
-            if (data.bodyPrefab != null)
+            // Use planet generator if available, otherwise create basic sphere
+            if (planetGenerator != null)
             {
-                bodyObject = Instantiate(data.bodyPrefab, initialPos_world, Quaternion.identity, this.transform);
-            }
-            else
-            {
-                bodyObject = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                // Create planet with textures and effects
+                bodyObject = planetGenerator.CreatePlanet(bodyData, i, worldScale, visualRadiusScale);
+
+                // Set position (generator only handles scale)
                 bodyObject.transform.position = initialPos_world;
                 bodyObject.transform.SetParent(this.transform);
             }
-
-            bodyObject.name = $"{bodyData.name} (ID: {bodyData.id})";
-
-            float radiusInWorldUnits = (float)(bodyData.radius_km / KM_PER_AU) * worldScale;
-            float visualRadius = radiusInWorldUnits * visualRadiusScale;
-            float visualDiameter = visualRadius * 2.0f;
-
-            bodyObject.transform.localScale = new Vector3(visualDiameter, visualDiameter, visualDiameter);
-
-            var renderer = bodyObject.GetComponent<Renderer>();
-            if (renderer != null)
+            else
             {
-                renderer.material.color = bodyData.color;
+                // Fallback to original method
+                if (data.bodyPrefab != null)
+                {
+                    bodyObject = Instantiate(data.bodyPrefab, initialPos_world, Quaternion.identity, this.transform);
+                }
+                else
+                {
+                    bodyObject = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    bodyObject.transform.position = initialPos_world;
+                    bodyObject.transform.SetParent(this.transform);
+                }
+
+                bodyObject.name = $"{bodyData.name} (ID: {bodyData.id})";
+
+                float radiusInWorldUnits = (float)(bodyData.radius_km / KM_PER_AU) * worldScale;
+                float visualRadius = radiusInWorldUnits * visualRadiusScale;
+                float visualDiameter = visualRadius * 2.0f;
+                bodyObject.transform.localScale = new Vector3(visualDiameter, visualDiameter, visualDiameter);
+
+                var renderer = bodyObject.GetComponent<Renderer>();
+                if (renderer != null)
+                {
+                    renderer.material.color = bodyData.color;
+                }
             }
 
             bodyGameObjects.Add(bodyObject);
         }
 
-        // --- 5. Prepare Unity Visualization for Ships ---
+        // --- 5. Ship visualization (simple spheres, no planet generator) ---
         shipGameObjects = new List<GameObject>(data.ships.Count);
         ship_positions_from_ffi = new FfiVec3[data.ships.Count];
         ship_velocities_from_ffi = new FfiVec3[data.ships.Count];
@@ -305,6 +328,7 @@ public class SimulationManager : MonoBehaviour
                 (float)(shipData.initialPosition_au.z * worldScale)
             );
 
+            // Ships always use simple spheres (no textures/effects needed)
             if (data.bodyPrefab != null)
             {
                 shipObject = Instantiate(data.bodyPrefab, initialPos_world, Quaternion.identity, this.transform);
@@ -321,9 +345,9 @@ public class SimulationManager : MonoBehaviour
             float radiusInWorldUnits = (float)(shipData.radius_km / KM_PER_AU) * worldScale;
             float visualRadius = radiusInWorldUnits * visualRadiusScale;
             float visualDiameter = visualRadius * 2.0f;
-
             shipObject.transform.localScale = new Vector3(visualDiameter, visualDiameter, visualDiameter);
 
+            // Simple color material for ships
             var renderer = shipObject.GetComponent<Renderer>();
             if (renderer != null)
             {
@@ -333,6 +357,7 @@ public class SimulationManager : MonoBehaviour
             shipGameObjects.Add(shipObject);
         }
     }
+
 
     private void UpdateCelestialBodyGameObjects()
     {

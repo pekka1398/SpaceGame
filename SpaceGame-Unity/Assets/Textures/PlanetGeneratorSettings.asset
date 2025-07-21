@@ -1,0 +1,47 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: da53503f668de554d8a8edaadeb7f5a0, type: 3}
+  m_Name: PlanetGeneratorSettings
+  m_EditorClassIdentifier: 
+  planetTextures:
+  - {fileID: 0}
+  - {fileID: 2800000, guid: 371862859d2e95540b7ccb0e9442bbe7, type: 3}
+  - {fileID: 2800000, guid: e91ba11cb61f122429980797c311f7c5, type: 3}
+  - {fileID: 2800000, guid: 8e1b36cd56cbd904a91b605ca9fdc446, type: 3}
+  - {fileID: 2800000, guid: a71cf03871938f6408aa44c9b901c4c1, type: 3}
+  - {fileID: 2800000, guid: 6ec68649dee0cec41aafc9715142699f, type: 3}
+  - {fileID: 2800000, guid: b47996d2e8bd07641a676fa96bcc66b6, type: 3}
+  - {fileID: 2800000, guid: 5ac46eff93ac8cc4ab651dfa6b4a46a4, type: 3}
+  - {fileID: 2800000, guid: c99deca88add6bc44bae30e4b216959d, type: 3}
+  planetNormalMaps: []
+  planetEmissionMaps: []
+  defaultMetallic: 0
+  defaultSmoothness: 0.1
+  emissionIntensity: 1
+  enableProceduralGeneration: 1
+  proceduralTextureResolution: 512
+  terrestrialColor: {r: 0.4, g: 0.3, b: 0.2, a: 1}
+  gasGiantColor: {r: 0.8, g: 0.6, b: 0.3, a: 1}
+  iceWorldColor: {r: 0.8, g: 0.9, b: 1, a: 1}
+  starColor: {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
+  enableAtmosphericGlow: 1
+  atmosphereScale: 1.2
+  atmosphereOpacity: 0.3
+  atmosphericPlanets:
+  - jupiter
+  - saturn
+  - uranus
+  - neptune
+  - sun
+  enableRotation: 0
+  defaultRotationSpeed: 1
+  customRotationSpeeds: []

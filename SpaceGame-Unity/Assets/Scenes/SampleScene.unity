@@ -462,6 +462,7 @@ GameObject:
   - component: {fileID: 1571032062}
   - component: {fileID: 1571032061}
   - component: {fileID: 1571032063}
+  - component: {fileID: 1571032064}
   m_Layer: 0
   m_Name: GameObject
   m_TagString: Untagged
@@ -482,6 +483,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   data: {fileID: 11400000, guid: 91757992d3bdae8468ada247d9c3d629, type: 2}
+  planetGenerator: {fileID: 0}
   worldScale: 10
   visualRadiusScale: 1
   timeScale: 1
@@ -527,6 +529,19 @@ MonoBehaviour:
   future_color: {r: 0, g: 0, b: 1, a: 1}
   ship_past_color: {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
   ship_future_color: {r: 0, g: 1, b: 1, a: 1}
+--- !u!114 &1571032064
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1571032060}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8234feafc21998a4e9f8ce4cee24bc8b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  settings: {fileID: 11400000, guid: bd9c4ed55e188824b8a71b5b1b505ca3, type: 2}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

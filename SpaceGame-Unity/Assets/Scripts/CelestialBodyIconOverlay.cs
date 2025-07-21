@@ -10,6 +10,7 @@ using System.Collections;
 /// </summary>
 public class CelestialBodyIconOverlay : MonoBehaviour
 {
+    public SimulationData data;
     [Header("Icon Settings")]
     [Tooltip("Default size of icons in pixels")]
     public float iconSize = 24f;
@@ -328,11 +329,12 @@ public class CelestialBodyIconOverlay : MonoBehaviour
         return Sprite.Create(texture, new Rect(0, 0, textureSize, textureSize), new Vector2(0.5f, 0.5f));
     }
 
-    Color GetObjectColor(GameObject targetGameObject)
+        Color GetObjectColor(GameObject targetGameObject)
     {
         Renderer renderer = targetGameObject.GetComponent<Renderer>();
         if (renderer != null && renderer.material != null)
         {
+            // ???
             return renderer.material.color;
         }
         return Color.white; // Default fallback
