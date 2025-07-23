@@ -645,7 +645,7 @@ this is a prototype star map function for a space game.  the script will create 
 # to do list:
 軌道分析 pe ap an dn 離心率 軌道速度 高度等等
 更好的n體算法和插值算法
-加入飛船 機動等
+加入機動
 調參數 優化體驗
 
 發布 demo1

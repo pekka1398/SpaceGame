@@ -184,13 +184,17 @@ public class SimulationManager : MonoBehaviour
         // 3. Update GameObject positions
         UpdateCelestialBodyGameObjects();
         UpdateShipGameObjects(ships_count);
-        
-        // NEW: Update wrapper services (trails, icons, camera)
-        this.UpdateWrapperServices();
 
         // 4. Prolong trajectory for future simulation
         furthest_predict_time_by_sim_time = current_gametime_by_sim_time + prolong_day_count * dt_by_sim_time;
         simulation_prolong_all_trajectory(simulationPtr, furthest_predict_time_by_sim_time);
+    }
+
+    void LateUpdate()
+    {
+        // Update wrapper services after all GameObjects have moved
+        // This ensures icons and orbits use the most up-to-date positions
+        this.UpdateWrapperServices();
     }
 
     void OnDestroy()
