@@ -6,24 +6,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 SpaceGame is a high-performance N-body gravitational simulation system with Unity integration. The project implements a producer-consumer architecture where Rust handles physics computation and Unity consumes the results for visualization.
 
-## Build Commands
-
-**Build Rust library and copy to Unity:**
-```powershell
-./build.ps1
-```
-
-**Build Rust library only:**
-```bash
-cd SpaceGame-NBody
-cargo build --release
-```
-
-**Check Rust code without building:**
-```bash
-cd SpaceGame-NBody
-cargo check
-```
 
 ## Architecture
 

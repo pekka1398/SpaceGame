@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: PlanetGeneratorSettings
   m_EditorClassIdentifier: 
   planetTextures:
-  - {fileID: 0}
+  - {fileID: 2800000, guid: 4eeddb6dae0034348af5eb60a2cbdcc0, type: 3}
   - {fileID: 2800000, guid: 371862859d2e95540b7ccb0e9442bbe7, type: 3}
   - {fileID: 2800000, guid: e91ba11cb61f122429980797c311f7c5, type: 3}
   - {fileID: 2800000, guid: 8e1b36cd56cbd904a91b605ca9fdc446, type: 3}

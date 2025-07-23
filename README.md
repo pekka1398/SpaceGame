@@ -642,23 +642,16 @@ this is a prototype star map function for a space game.  the script will create 
 
 
 
-
-
-簡易ui
-加入完整的太陽系行星參數
-
+# to do list:
 軌道分析 pe ap an dn 離心率 軌道速度 高度等等
 更好的n體算法和插值算法
 加入飛船 機動等
-
-texture 視覺效果 讓行星不再是純色球
-軌道線繪製優化 效能 重疊省效能等
-
 調參數 優化體驗
 
 發布 demo1
 
-進階星圖功能 參照系變換 異步 多執行緒 更好的多體算法等
+
+進階星圖功能 參照系變換 異步 多執行緒 更好的多體算法等 還有更好的ui 太陽或中心恆星ui指標
 
 or 開始開發實際的遊戲場景 飛船地形 人物控制等
 
@@ -673,3 +666,10 @@ this is a space game prototype, just complete these simple ui function first
 
 
 simulation積分(積分步長) 可以異步自適應步長->snapshots(buffer len) 應該是同步的?-> 結果儲存成分段多項式(多項式分段長度有關插植) 同步的-> 軌道線 (繪製interval 也可能自適應)
+
+
+
+
+
+
+

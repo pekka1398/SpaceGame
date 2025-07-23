@@ -40,7 +40,7 @@ public class TimeControlUI : MonoBehaviour
     void InitializeReferences()
     {
         // Find SimulationManager in scene
-        simulationManager = FindObjectOfType<SimulationManager>();
+        simulationManager = FindFirstObjectByType<SimulationManager>();
         if (simulationManager == null)
         {
             Debug.LogError("TimeControlUI: SimulationManager not found in scene!");

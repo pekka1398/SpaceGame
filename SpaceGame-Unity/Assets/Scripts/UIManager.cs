@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.UI;
+using System.Linq;
 
 /// <summary>
 /// Central UI coordinator that manages all UI components and global UI input.
@@ -9,8 +10,6 @@ using UnityEngine.UI;
 public class UIManager : MonoBehaviour
 {
     [Header("UI Components")]
-    [Tooltip("Reference to the celestial body icon overlay component")]
-    public CelestialBodyIconOverlay iconOverlay;
 
     [Tooltip("Reference to the time control UI component")]
     public TimeControlUI timeControlUI;
@@ -66,10 +65,20 @@ public class UIManager : MonoBehaviour
         SetupEventSubscriptions();
 
         // Initialize UI components
-        if (iconOverlay != null)
+        // Defer initial icon visibility setting to avoid race condition with SimulationManager
+        StartCoroutine(SetInitialIconVisibilityWhenReady());
+    }
+
+    private System.Collections.IEnumerator SetInitialIconVisibilityWhenReady()
+    {
+        // Wait until SimulationObjectRegistry is initialized
+        while (!SimulationObjectRegistry.IsInitialized)
         {
-            iconOverlay.SetVisible(iconOverlayVisible);
+            yield return null; // Wait one frame
         }
+        
+        // Now safely set initial icon visibility
+        SetWrapperIconVisibility(iconOverlayVisible);
     }
 
     void Update()
@@ -107,17 +116,8 @@ public class UIManager : MonoBehaviour
             hudParent = hudParentGO.transform;
         }
 
-        // Find or create icon overlay component
-        if (iconOverlay == null && hudParent != null)
-        {
-            iconOverlay = GetComponentInChildren<CelestialBodyIconOverlay>();
-            if (iconOverlay == null)
-            {
-                GameObject iconOverlayGO = new GameObject("Celestial Body Icon Overlay");
-                iconOverlayGO.transform.SetParent(hudParent, false);
-                iconOverlay = iconOverlayGO.AddComponent<CelestialBodyIconOverlay>();
-            }
-        }
+        // Icon functionality now handled by SimulationObjectWrappers system
+        // No need to create separate icon overlay component
 
         // Find or create time control UI component
         if (timeControlUI == null && hudParent != null)
@@ -148,6 +148,15 @@ public class UIManager : MonoBehaviour
 
         // Add GraphicRaycaster for UI interactions
         canvasGO.AddComponent<GraphicRaycaster>();
+
+        // Ensure EventSystem exists for UI interactions
+        if (UnityEngine.EventSystems.EventSystem.current == null)
+        {
+            GameObject eventSystemGO = new GameObject("EventSystem");
+            eventSystemGO.AddComponent<UnityEngine.EventSystems.EventSystem>();
+            eventSystemGO.AddComponent<UnityEngine.EventSystems.StandaloneInputModule>();
+            Debug.Log("EventSystem created for UI interactions");
+        }
 
         Debug.Log("Main UI Canvas created automatically");
     }
@@ -301,10 +310,8 @@ public class UIManager : MonoBehaviour
     {
         iconOverlayVisible = !iconOverlayVisible;
 
-        if (iconOverlay != null)
-        {
-            iconOverlay.SetVisible(iconOverlayVisible);
-        }
+        // Toggle icon visibility through wrapper system
+        SetWrapperIconVisibility(iconOverlayVisible);
 
         // Trigger global event for other systems that might care
         UIEvents.TriggerIconOverlayToggled(iconOverlayVisible);
@@ -321,10 +328,8 @@ public class UIManager : MonoBehaviour
         {
             iconOverlayVisible = visible;
 
-            if (iconOverlay != null)
-            {
-                iconOverlay.SetVisible(iconOverlayVisible);
-            }
+            // Set icon visibility through wrapper system
+            SetWrapperIconVisibility(iconOverlayVisible);
 
             UIEvents.TriggerIconOverlayToggled(iconOverlayVisible);
         }
@@ -358,6 +363,24 @@ public class UIManager : MonoBehaviour
         UIEvents.OnShipSelected -= OnShipSelected;
         UIEvents.OnCameraTargetChanged -= OnCameraTargetChanged;
         UIEvents.OnCameraTargetChangedToShip -= OnCameraTargetChangedToShip;
+    }
+
+    /// <summary>
+    /// Set icon visibility through the wrapper system instead of CelestialBodyIconOverlay
+    /// </summary>
+    private void SetWrapperIconVisibility(bool visible)
+    {
+        if (SimulationObjectRegistry.IsInitialized)
+        {
+            var iconProviders = SimulationObjectRegistry.GetIconProviders();
+            foreach (var iconProvider in iconProviders)
+            {
+                iconProvider.SetIconVisibility(visible);
+            }
+            
+            Debug.Log($"Set wrapper icon visibility: {(visible ? "ON" : "OFF")} for {iconProviders.Count()} icons");
+        }
+        // Note: No warning needed here since SetInitialIconVisibilityWhenReady() handles the timing properly
     }
 
     void OnCelestialBodySelected(int bodyId)
@@ -520,11 +543,15 @@ public class UIManager : MonoBehaviour
         GUILayout.Label($"Icon Overlay: {(iconOverlayVisible ? "VISIBLE" : "HIDDEN")}");
         GUILayout.Label($"Toggle Key: {iconToggleKey}");
 
-        if (iconOverlay != null)
+        // Display wrapper system icon statistics
+        if (SimulationObjectRegistry.IsInitialized)
         {
-            GUILayout.Label($"Total Icon Count: {iconOverlay.GetActiveIconCount()}");
-            GUILayout.Label($"Body Icons: {iconOverlay.GetActiveBodyIconCount()}");
-            GUILayout.Label($"Ship Icons: {iconOverlay.GetActiveShipIconCount()}");
+            var iconProviders = SimulationObjectRegistry.GetIconProviders().ToList();
+            var bodyIcons = iconProviders.Where(p => !p.IsShip).Count();
+            var shipIcons = iconProviders.Where(p => p.IsShip).Count();
+            GUILayout.Label($"Total Icon Count: {iconProviders.Count}");
+            GUILayout.Label($"Body Icons: {bodyIcons}");
+            GUILayout.Label($"Ship Icons: {shipIcons}");
         }
 
         GUILayout.Space(10);

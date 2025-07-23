@@ -441,7 +441,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 711283b8e24dbcf43bb5af09bf81c19e, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  iconOverlay: {fileID: 0}
   timeControlUI: {fileID: 0}
   hudParent: {fileID: 0}
   mainUICanvas: {fileID: 0}
@@ -461,7 +460,6 @@ GameObject:
   m_Component:
   - component: {fileID: 1571032062}
   - component: {fileID: 1571032061}
-  - component: {fileID: 1571032063}
   - component: {fileID: 1571032064}
   m_Layer: 0
   m_Name: GameObject
@@ -489,6 +487,26 @@ MonoBehaviour:
   timeScale: 1
   dt_by_sim_time: 0.01721420632
   minDistanceAuSquared: 0.0000000001
+  trailConfig:
+    defaultPastLength: 10000000
+    defaultFutureLength: 10000000
+    defaultWidth: 0.01
+    pastTrailMaterial: {fileID: 0}
+    futureTrailMaterial: {fileID: 0}
+    bodyPastColor: {r: 1, g: 0, b: 0, a: 1}
+    bodyFutureColor: {r: 0, g: 0, b: 1, a: 1}
+    shipPastColor: {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
+    shipFutureColor: {r: 0, g: 1, b: 1, a: 1}
+    samplingInterval: 0.001
+    maxPointsPerSegment: 1000
+  iconConfig:
+    defaultSize: 24
+    defaultAlpha: 0.7
+    defaultBodySprite: {fileID: 0}
+    defaultShipSprite: {fileID: 0}
+    screenEdgeBuffer: 50
+    fadeSpeed: 3
+    enableIconSelection: 1
   current_gametime_by_sim_time: 0
   current_gametime_by_second: 0
   furthest_predict_time_by_sim_time: 0
@@ -508,27 +526,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &1571032063
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1571032060}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fa41994e3588126419a937e2e7ea598d, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  past_trajectory_length: 10000000
-  future_trajectory_length: 10000000
-  lineWidth: 0.01
-  pastTrailMaterial: {fileID: 0}
-  futureTrailMaterial: {fileID: 0}
-  past_color: {r: 1, g: 0, b: 0, a: 1}
-  future_color: {r: 0, g: 0, b: 1, a: 1}
-  ship_past_color: {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
-  ship_future_color: {r: 0, g: 1, b: 1, a: 1}
 --- !u!114 &1571032064
 MonoBehaviour:
   m_ObjectHideFlags: 0

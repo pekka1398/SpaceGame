@@ -53,7 +53,7 @@ public interface ITrailProvider : ISimulationObject
     float FutureTrailLength_Seconds { get; }
 
     // Trail service methods - called during service lifecycle
-    void InitializeTrails(Transform parent, Material pastMaterial, Material futureMaterial);
+    void InitializeTrails(Transform parent, TrailServiceConfig config);
     void UpdateTrails(double currentSimTime, IntPtr simulationPtr, float worldScale);
     void SetTrailVisibility(bool visible);
     void CleanupTrails();

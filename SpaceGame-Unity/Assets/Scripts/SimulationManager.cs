@@ -43,6 +43,18 @@ public class SimulationManager : MonoBehaviour
     public double minDistanceAuSquared = 1e-10; // Minimum distance squared for gravitational calculations, in AU²
     #endregion
 
+    #region Trail Settings
+    [Header("Trail Settings")]
+    [Tooltip("Configuration for orbital trail rendering")]
+    public TrailServiceConfig trailConfig = new TrailServiceConfig();
+    #endregion
+
+    #region Icon Settings
+    [Header("Icon Settings")]
+    [Tooltip("Configuration for celestial body and ship icons")]
+    public IconServiceConfig iconConfig = new IconServiceConfig();
+    #endregion
+
     #region FFI Constants and Structs
     private const string DllName = "spacegame_nbody";
 
@@ -139,6 +151,9 @@ public class SimulationManager : MonoBehaviour
             return;
         }
         InitializeSimulation();
+        
+        // NEW: Initialize wrapper system
+        this.InitializeWrapperSystem();
     }
 
     void FixedUpdate()
@@ -169,6 +184,9 @@ public class SimulationManager : MonoBehaviour
         // 3. Update GameObject positions
         UpdateCelestialBodyGameObjects();
         UpdateShipGameObjects(ships_count);
+        
+        // NEW: Update wrapper services (trails, icons, camera)
+        this.UpdateWrapperServices();
 
         // 4. Prolong trajectory for future simulation
         furthest_predict_time_by_sim_time = current_gametime_by_sim_time + prolong_day_count * dt_by_sim_time;
@@ -177,6 +195,9 @@ public class SimulationManager : MonoBehaviour
 
     void OnDestroy()
     {
+        // NEW: Cleanup wrapper system
+        this.CleanupWrapperSystem();
+        
         CleanupSimulation();
     }
 
