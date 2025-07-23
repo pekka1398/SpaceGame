@@ -254,19 +254,11 @@ public class CameraController : MonoBehaviour
     #region Target Management
     void SetTargetBody(int bodyId)
     {
-        // Validate body ID
-        if (SimulationManager.bodyGameObjects == null ||
-            bodyId < 0 ||
-            bodyId >= SimulationManager.bodyGameObjects.Count)
-        {
-            Debug.LogWarning($"Invalid body ID: {bodyId}");
-            return;
-        }
-
-        GameObject newTarget = SimulationManager.bodyGameObjects[bodyId];
+        // Find body by actual ID, not array index
+        GameObject newTarget = FindBodyGameObjectById(bodyId);
         if (newTarget == null)
         {
-            Debug.LogWarning($"Body GameObject at index {bodyId} is null");
+            Debug.LogWarning($"Body with ID {bodyId} not found");
             return;
         }
 
@@ -287,19 +279,11 @@ public class CameraController : MonoBehaviour
 
     void SetTargetShip(int shipId)
     {
-        // Validate ship ID
-        if (SimulationManager.shipGameObjects == null ||
-            shipId < 0 ||
-            shipId >= SimulationManager.shipGameObjects.Count)
-        {
-            Debug.LogWarning($"Invalid ship ID: {shipId}");
-            return;
-        }
-
-        GameObject newTarget = SimulationManager.shipGameObjects[shipId];
+        // Find ship by actual ID, not array index
+        GameObject newTarget = FindShipGameObjectById(shipId);
         if (newTarget == null)
         {
-            Debug.LogWarning($"Ship GameObject at index {shipId} is null");
+            Debug.LogWarning($"Ship with ID {shipId} not found");
             return;
         }
 
@@ -433,16 +417,86 @@ public class CameraController : MonoBehaviour
     }
 
     #region GameObject ID Utilities
+    /// <summary>
+    /// Find GameObject by actual body ID from SimulationData
+    /// </summary>
+    GameObject FindBodyGameObjectById(int bodyId)
+    {
+        SimulationManager simManager = FindFirstObjectByType<SimulationManager>();
+        if (simManager == null || simManager.data == null || simManager.data.bodies == null)
+        {
+            Debug.LogError("SimulationManager or body data not found");
+            return null;
+        }
+
+        // Find the array index of the body with this ID
+        for (int i = 0; i < simManager.data.bodies.Count; i++)
+        {
+            if (simManager.data.bodies[i].id == (long)bodyId)
+            {
+                // Found the body, return its GameObject from the array
+                if (SimulationManager.bodyGameObjects != null && i < SimulationManager.bodyGameObjects.Count)
+                {
+                    return SimulationManager.bodyGameObjects[i];
+                }
+                break;
+            }
+        }
+
+        Debug.LogWarning($"Body with ID {bodyId} not found or GameObject is null");
+        return null;
+    }
+
+    /// <summary>
+    /// Find GameObject by actual ship ID from SimulationData
+    /// </summary>
+    GameObject FindShipGameObjectById(int shipId)
+    {
+        SimulationManager simManager = FindFirstObjectByType<SimulationManager>();
+        if (simManager == null || simManager.data == null || simManager.data.ships == null)
+        {
+            Debug.LogError("SimulationManager or ship data not found");
+            return null;
+        }
+
+        // Find the array index of the ship with this ID
+        for (int i = 0; i < simManager.data.ships.Count; i++)
+        {
+            if (simManager.data.ships[i].id == (long)shipId)
+            {
+                // Found the ship, return its GameObject from the array
+                if (SimulationManager.shipGameObjects != null && i < SimulationManager.shipGameObjects.Count)
+                {
+                    return SimulationManager.shipGameObjects[i];
+                }
+                break;
+            }
+        }
+
+        Debug.LogWarning($"Ship with ID {shipId} not found or GameObject is null");
+        return null;
+    }
+
     int GetBodyIdFromGameObject(GameObject obj)
     {
-        // Find the index of this GameObject in the bodyGameObjects list
+        // Find the actual body ID (not array index) for this GameObject
+        SimulationManager simManager = FindFirstObjectByType<SimulationManager>();
+        if (simManager == null || simManager.data == null || simManager.data.bodies == null)
+        {
+            return -1;
+        }
+
         if (SimulationManager.bodyGameObjects != null)
         {
             for (int i = 0; i < SimulationManager.bodyGameObjects.Count; i++)
             {
                 if (SimulationManager.bodyGameObjects[i] == obj)
                 {
-                    return i;
+                    // Found GameObject at index i, return the actual ID from SimulationData
+                    if (i < simManager.data.bodies.Count)
+                    {
+                        return (int)simManager.data.bodies[i].id;
+                    }
                 }
             }
         }
@@ -451,14 +505,24 @@ public class CameraController : MonoBehaviour
 
     int GetShipIdFromGameObject(GameObject obj)
     {
-        // Find the index of this GameObject in the shipGameObjects list
+        // Find the actual ship ID (not array index) for this GameObject
+        SimulationManager simManager = FindFirstObjectByType<SimulationManager>();
+        if (simManager == null || simManager.data == null || simManager.data.ships == null)
+        {
+            return -1;
+        }
+
         if (SimulationManager.shipGameObjects != null)
         {
             for (int i = 0; i < SimulationManager.shipGameObjects.Count; i++)
             {
                 if (SimulationManager.shipGameObjects[i] == obj)
                 {
-                    return i;
+                    // Found GameObject at index i, return the actual ID from SimulationData
+                    if (i < simManager.data.ships.Count)
+                    {
+                        return (int)simManager.data.ships[i].id;
+                    }
                 }
             }
         }

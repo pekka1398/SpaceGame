@@ -967,10 +967,32 @@ public class ShipWrapper : ITrailProvider, IIconProvider, ICameraTarget
     {
         if (!servicesInitialized) return;
 
-        // Minimal ship service updates
-        if (ShowTrails)
+        // Update ship trails with real logic (using ship FFI)
+        if (ShowTrails && trailData.IsInitialized)
         {
-            UpdateTrails(currentSimTime, IntPtr.Zero, simManager.worldScale);
+            UpdateTrails(currentSimTime, GetSimulationPointer(), simManager.worldScale);
+        }
+
+        // Update ship icons with real logic (SAME AS BODY)
+        if (ShowIcon && shipIconInitialized)
+        {
+            var camera = Camera.main;
+            Canvas canvas = UnityEngine.Object.FindFirstObjectByType<Canvas>();
+
+            if (camera != null && canvas != null)
+            {
+                UpdateIcon(camera, canvas, iconConfig?.screenEdgeBuffer ?? 50f);
+            }
+            else
+            {
+                // Throttled warnings to prevent spam
+                if (Time.time - lastShipWarningTime > 5f)
+                {
+                    if (camera == null) Debug.LogWarning("Camera.main not found for ship icon updates");
+                    if (canvas == null) Debug.LogWarning("Canvas not found for ship icon updates");
+                    lastShipWarningTime = Time.time;
+                }
+            }
         }
     }
 
@@ -978,6 +1000,7 @@ public class ShipWrapper : ITrailProvider, IIconProvider, ICameraTarget
     public void CleanupServices()
     {
         CleanupTrails();
+        CleanupIcon();
         Debug.Log($"🧹 Services cleaned up for ship: {Name}");
     }
 
@@ -987,7 +1010,7 @@ public class ShipWrapper : ITrailProvider, IIconProvider, ICameraTarget
     }
     #endregion
 
-    #region ITrailProvider Implementation (Using TrailServiceConfig)
+    #region ITrailProvider Implementation (Full Implementation like BodyWrapper)
     public bool ShowTrails => true;
     public Color PastTrailColor => trailConfig?.shipPastColor ?? Color.yellow;
     public Color FutureTrailColor => trailConfig?.shipFutureColor ?? Color.cyan;
@@ -995,6 +1018,9 @@ public class ShipWrapper : ITrailProvider, IIconProvider, ICameraTarget
     public float PastTrailLength_Seconds => trailConfig?.defaultPastLength ?? 10000000f;
     public float FutureTrailLength_Seconds => trailConfig?.defaultFutureLength ?? 10000000f;
 
+    /// <summary>
+    /// Initialize trail GameObjects using TrailServiceConfig from SimulationManager (SAME AS BODY)
+    /// </summary>
     public void InitializeTrails(Transform parent, TrailServiceConfig config)
     {
         if (trailData.IsInitialized) return;
@@ -1002,44 +1028,512 @@ public class ShipWrapper : ITrailProvider, IIconProvider, ICameraTarget
         // Store config for later use
         trailConfig = config;
 
+        // Create past trail GameObject
+        trailData.pastTrailObject = new GameObject($"{Name}_PastTrail");
+        trailData.pastTrailObject.transform.SetParent(parent);
+        trailData.pastRenderer = trailData.pastTrailObject.AddComponent<CustomLineRenderer>();
+        SetupCustomLineRenderer(trailData.pastRenderer, config.shipPastColor, config.pastTrailMaterial);
+
+        // Create future trail GameObject
+        trailData.futureTrailObject = new GameObject($"{Name}_FutureTrail");
+        trailData.futureTrailObject.transform.SetParent(parent);
+        trailData.futureRenderer = trailData.futureTrailObject.AddComponent<CustomLineRenderer>();
+        SetupCustomLineRenderer(trailData.futureRenderer, config.shipFutureColor, config.futureTrailMaterial);
+
         trailData.MarkInitialized();
+        Debug.Log($"🚀 Ship trails initialized for: {Name}");
     }
 
+    /// <summary>
+    /// Update trail data - SAME FULL LOGIC AS BODY (using ship FFI calls)
+    /// </summary>
     public void UpdateTrails(double currentSimTime, IntPtr simulationPtr, float worldScale)
     {
-        if (!trailData.IsInitialized || GameObject == null) return;
+        if (!trailData.IsInitialized) return;
 
-        Vector3 currentWorldPos = GameObject.transform.position;
-        trailData.AddPastPosition(currentWorldPos);
+        // Use the same logic structure as BodyWrapper
+        if (!trailData.isInitialBuildComplete)
+        {
+            BuildCompleteShipTrail(currentSimTime, simulationPtr, worldScale);
+            trailData.isInitialBuildComplete = true;
+            Debug.Log($"🛤️ Initial ship trail build complete for {Name}");
+        }
+        else
+        {
+            UpdateShipTrailIncremental(currentSimTime, simulationPtr, worldScale);
+        }
+
+        // Refresh renderers (same as BodyWrapper)
+        RefreshCustomRenderers();
     }
 
-    public void SetTrailVisibility(bool visible) { }
-    public void CleanupTrails() { trailData.ClearTrails(); }
+    public void SetTrailVisibility(bool visible)
+    {
+        if (trailData.pastTrailObject != null) trailData.pastTrailObject.SetActive(visible);
+        if (trailData.futureTrailObject != null) trailData.futureTrailObject.SetActive(visible);
+    }
+
+    public void CleanupTrails()
+    {
+        trailData.DestroyGameObjects();
+        Debug.Log($"🧹 Ship trails cleaned up for: {Name}");
+    }
+
     public ITrailData GetTrailData() => trailData;
     #endregion
 
-    #region IIconProvider Implementation (Minimal for Ships)
+    #region Ship Trail Logic Methods (Same as BodyWrapper)
+    
+    /// <summary>
+    /// Setup CustomLineRenderer for ships - same as bodies
+    /// </summary>
+    private void SetupCustomLineRenderer(CustomLineRenderer clr, Color color, Material material)
+    {
+        clr.lineWidth = TrailWidth;
+        clr.lineColor = color;
+        clr.showLine = true;
+
+        if (material != null)
+        {
+            clr.lineMaterial = material;
+        }
+    }
+
+    /// <summary>
+    /// Build complete ship trail - adapted from BodyWrapper for ships
+    /// </summary>
+    private void BuildCompleteShipTrail(double currentSimTime, IntPtr simulationPtr, float worldScale)
+    {
+        Debug.Log($"🛤️ Building complete ship trail for {Name}");
+
+        // Build past trail
+        BuildPastShipTrail(currentSimTime, simulationPtr, worldScale);
+
+        // Build future trail  
+        BuildFutureShipTrail(currentSimTime, simulationPtr, worldScale);
+    }
+
+    /// <summary>
+    /// Build past ship trail - uses ship FFI calls
+    /// </summary>
+    private void BuildPastShipTrail(double currentSimTime, IntPtr simulationPtr, float worldScale)
+    {
+        trailData.pastPoints.Clear();
+
+        double pastLengthSimTime = SecondsToSimTime(PastTrailLength_Seconds);
+        double startTime = Math.Max(0, currentSimTime - pastLengthSimTime);
+
+        // Sample from oldest to newest
+        for (double t = startTime; t <= currentSimTime; t += SAMPLING_INTERVAL_SIM_TIME)
+        {
+            if (SampleShipPositionAtTime(t, simulationPtr, worldScale, out Vector3 position))
+            {
+                trailData.pastPoints.Add(new TrajectoryPoint(position, t));
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        Debug.Log($"🛤️ Built past ship trail for {Name}: {trailData.pastPoints.Count} points");
+    }
+
+    /// <summary>
+    /// Build future ship trail - uses ship FFI calls
+    /// </summary>
+    private void BuildFutureShipTrail(double currentSimTime, IntPtr simulationPtr, float worldScale)
+    {
+        trailData.futurePoints.Clear();
+
+        double futureLengthSimTime = SecondsToSimTime(FutureTrailLength_Seconds);
+        double endTime = currentSimTime + futureLengthSimTime;
+
+        // Sample from current to furthest future
+        for (double t = currentSimTime + SAMPLING_INTERVAL_SIM_TIME; t <= endTime; t += SAMPLING_INTERVAL_SIM_TIME)
+        {
+            if (SampleShipPositionAtTime(t, simulationPtr, worldScale, out Vector3 position))
+            {
+                trailData.futurePoints.Add(new TrajectoryPoint(position, t));
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        Debug.Log($"🛤️ Built future ship trail for {Name}: {trailData.futurePoints.Count} points");
+    }
+
+    /// <summary>
+    /// Update ship trail incrementally
+    /// </summary>
+    private void UpdateShipTrailIncremental(double currentSimTime, IntPtr simulationPtr, float worldScale)
+    {
+        // Zone 1: Extend past trail backwards
+        ExtendShipPastTrailBackwards(currentSimTime, simulationPtr, worldScale);
+
+        // Zone 2: Update current position
+        UpdateShipCurrentPosition(currentSimTime, simulationPtr, worldScale);
+
+        // Zone 3: Extend future trail forwards
+        ExtendShipFutureTrailForwards(currentSimTime, simulationPtr, worldScale);
+
+        // Clean up old points
+        CleanupOldShipPoints(currentSimTime);
+    }
+
+    /// <summary>
+    /// Extend ship past trail backwards
+    /// </summary>
+    private void ExtendShipPastTrailBackwards(double currentSimTime, IntPtr simulationPtr, float worldScale)
+    {
+        if (trailData.pastPoints.Count == 0) return;
+
+        double oldestTime = trailData.pastPoints[0].simTime;
+        double pastLimit = currentSimTime - SecondsToSimTime(PastTrailLength_Seconds);
+
+        List<TrajectoryPoint> newOldPoints = new List<TrajectoryPoint>();
+
+        for (double queryTime = oldestTime - SAMPLING_INTERVAL_SIM_TIME;
+             queryTime >= pastLimit;
+             queryTime -= SAMPLING_INTERVAL_SIM_TIME)
+        {
+            if (SampleShipPositionAtTime(queryTime, simulationPtr, worldScale, out Vector3 position))
+            {
+                newOldPoints.Insert(0, new TrajectoryPoint(position, queryTime));
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        trailData.pastPoints.InsertRange(0, newOldPoints);
+    }
+
+    /// <summary>
+    /// Update ship current position
+    /// </summary>
+    private void UpdateShipCurrentPosition(double currentSimTime, IntPtr simulationPtr, float worldScale)
+    {
+        bool hasCurrentPosition = trailData.pastPoints.Count > 0 &&
+                                 Math.Abs(trailData.pastPoints[trailData.pastPoints.Count - 1].simTime - currentSimTime) < SAMPLING_INTERVAL_SIM_TIME * 0.5;
+
+        if (!hasCurrentPosition)
+        {
+            if (SampleShipPositionAtTime(currentSimTime, simulationPtr, worldScale, out Vector3 currentPos))
+            {
+                trailData.pastPoints.Add(new TrajectoryPoint(currentPos, currentSimTime));
+            }
+        }
+
+        // Move points from future to past that are now in the past
+        while (trailData.futurePoints.Count > 0 && trailData.futurePoints[0].simTime <= currentSimTime)
+        {
+            var point = trailData.futurePoints[0];
+            trailData.futurePoints.RemoveAt(0);
+            trailData.pastPoints.Add(point);
+        }
+    }
+
+    /// <summary>
+    /// Extend ship future trail forwards
+    /// </summary>
+    private void ExtendShipFutureTrailForwards(double currentSimTime, IntPtr simulationPtr, float worldScale)
+    {
+        double furthestTime = currentSimTime;
+        if (trailData.futurePoints.Count > 0)
+        {
+            furthestTime = trailData.futurePoints[trailData.futurePoints.Count - 1].simTime;
+        }
+
+        double futureLimit = currentSimTime + SecondsToSimTime(FutureTrailLength_Seconds);
+
+        for (double queryTime = furthestTime + SAMPLING_INTERVAL_SIM_TIME;
+             queryTime <= futureLimit;
+             queryTime += SAMPLING_INTERVAL_SIM_TIME)
+        {
+            if (SampleShipPositionAtTime(queryTime, simulationPtr, worldScale, out Vector3 position))
+            {
+                trailData.futurePoints.Add(new TrajectoryPoint(position, queryTime));
+            }
+            else
+            {
+                break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Cleanup old ship points
+    /// </summary>
+    private void CleanupOldShipPoints(double currentSimTime)
+    {
+        // Remove past points that are too old
+        double pastLimit = currentSimTime - SecondsToSimTime(PastTrailLength_Seconds);
+        while (trailData.pastPoints.Count > 0 && trailData.pastPoints[0].simTime < pastLimit)
+        {
+            trailData.pastPoints.RemoveAt(0);
+        }
+
+        // Remove future points that are too far
+        double futureLimit = currentSimTime + SecondsToSimTime(FutureTrailLength_Seconds);
+        while (trailData.futurePoints.Count > 0 &&
+               trailData.futurePoints[trailData.futurePoints.Count - 1].simTime > futureLimit)
+        {
+            trailData.futurePoints.RemoveAt(trailData.futurePoints.Count - 1);
+        }
+    }
+
+    /// <summary>
+    /// Refresh ship trail renderers
+    /// </summary>
+    private void RefreshCustomRenderers()
+    {
+        // Update past trail custom renderer
+        var pastPositions = trailData.GetPastPositions();
+        if (pastPositions.Count > 1)
+        {
+            trailData.pastRenderer.SetPoints(pastPositions);
+            trailData.pastRenderer.showLine = true;
+        }
+        else
+        {
+            trailData.pastRenderer.showLine = false;
+        }
+
+        // Update future trail custom renderer
+        var futurePositions = trailData.GetFuturePositions();
+        if (futurePositions.Count > 1)
+        {
+            trailData.futureRenderer.SetPoints(futurePositions);
+            trailData.futureRenderer.showLine = true;
+        }
+        else
+        {
+            trailData.futureRenderer.showLine = false;
+        }
+    }
+
+    /// <summary>
+    /// Sample ship position at specific time using ship FFI
+    /// </summary>
+    private bool SampleShipPositionAtTime(double simTime, IntPtr simPtr, float worldScale, out Vector3 worldPosition)
+    {
+        worldPosition = Vector3.zero;
+        if (simPtr == IntPtr.Zero) return false;
+
+        // Use ship FFI call to get position at time
+        FfiVec3 outPosition, outVelocity;
+        uint result = simulation_get_single_ship_position_and_velocity_at_time(
+            simPtr, 
+            (ulong)Id, 
+            simTime, 
+            out outPosition, 
+            out outVelocity
+        );
+
+        if (result == 0) return false; // Failed to get position
+
+        // Convert from AU to Unity world coordinates
+        worldPosition = new Vector3(
+            (float)(outPosition.x * worldScale),
+            (float)(outPosition.y * worldScale),
+            (float)(outPosition.z * worldScale)
+        );
+
+        return true;
+    }
+
+    /// <summary>
+    /// Helper methods for ships
+    /// </summary>
+    private double SecondsToSimTime(float seconds)
+    {
+        return (seconds / SECONDS_PER_YEAR) * SIM_TIME_UNITS_PER_YEAR;
+    }
+
+    private IntPtr GetSimulationPointer()
+    {
+        // Access private field using reflection (same as BodyWrapper)
+        var field = typeof(SimulationManager).GetField("simulationPtr",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+
+        if (field != null)
+        {
+            return (IntPtr)field.GetValue(simManager);
+        }
+
+        return IntPtr.Zero;
+    }
+    
+    #endregion
+
+    #region Ship Trail Constants and FFI (Same as BodyWrapper)
+    private const double SIM_TIME_UNITS_PER_YEAR = 2.0 * Math.PI;
+    private const double SECONDS_PER_YEAR = 31557600.0;
+    private const double SAMPLING_INTERVAL_SIM_TIME = 0.001;
+    
+    [DllImport(DllName)]
+    private static extern uint simulation_get_single_ship_position_and_velocity_at_time(
+        IntPtr simPtr,
+        ulong shipId,
+        double t,
+        out FfiVec3 outPosition,
+        out FfiVec3 outVelocity
+    );
+    
+    private const string DllName = "spacegame_nbody";
+    
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FfiVec3
+    {
+        public double x;
+        public double y;
+        public double z;
+    }
+    #endregion
+
+    #region IIconProvider Implementation (Full Implementation like BodyWrapper)
     private GameObject shipIconGameObject;
+    private UnityEngine.UI.Image shipIconImage;
+    private UnityEngine.UI.Button shipIconButton;
+    private RectTransform shipIconRect;
+    private Color originalShipIconColor;
+    private float currentShipIconAlpha;
     private bool shipIconInitialized = false;
+    private static float lastShipWarningTime = 0f;
 
     public bool ShowIcon => true;
-    public float IconScale => 0.8f;
+    public float IconScale => 1.5f;
     public Sprite CustomIcon => null;
     public float IconAlpha => 0.7f;
 
+    /// <summary>
+    /// Initialize ship icon - SAME FULL LOGIC AS BODY
+    /// </summary>
     public void InitializeIcon(Transform parent, Sprite defaultSprite, float baseSize, float baseAlpha)
     {
-        if (shipIconInitialized) return;
-        // Simplified ship icon initialization
-        shipIconInitialized = true;
+        if (shipIconInitialized)
+        {
+            return;
+        }
+
+        try
+        {
+            // Create UI GameObject (same logic as BodyWrapper)
+            shipIconGameObject = new GameObject($"Icon_Ship_{Id}");
+            shipIconGameObject.transform.SetParent(parent, false);
+
+            // Setup RectTransform
+            shipIconRect = shipIconGameObject.AddComponent<RectTransform>();
+            shipIconRect.sizeDelta = new Vector2(baseSize * IconScale, baseSize * IconScale);
+            shipIconRect.anchorMin = Vector2.zero;
+            shipIconRect.anchorMax = Vector2.zero;
+            shipIconRect.pivot = new Vector2(0.5f, 0.5f);
+
+            // Setup Image component
+            shipIconImage = shipIconGameObject.AddComponent<UnityEngine.UI.Image>();
+
+            // Use custom sprite or default
+            Sprite spriteToUse = null;
+            if (CustomIcon != null)
+            {
+                spriteToUse = CustomIcon;
+            }
+            else if (defaultSprite != null)
+            {
+                spriteToUse = defaultSprite;
+            }
+            else
+            {
+                // Create default triangle sprite for ships
+                spriteToUse = CreateShipTriangleSprite();
+            }
+
+            shipIconImage.sprite = spriteToUse;
+            shipIconImage.raycastTarget = true; // Essential for UI clicks
+
+            // Get color from SimulationData (use ship's defined color)
+            Color shipColor = shipData.color;
+            shipIconImage.color = new Color(shipColor.r, shipColor.g, shipColor.b, baseAlpha);
+            originalShipIconColor = shipColor;
+            currentShipIconAlpha = baseAlpha;
+
+            // Setup Button for click interaction (SAME AS BODY)
+            shipIconButton = shipIconGameObject.AddComponent<UnityEngine.UI.Button>();
+            shipIconButton.targetGraphic = shipIconImage;
+            shipIconButton.transition = UnityEngine.UI.Selectable.Transition.ColorTint;
+            shipIconButton.interactable = true;
+            shipIconButton.onClick.AddListener(() => OnIconClicked());
+
+            // Start hidden like original
+            shipIconGameObject.SetActive(false);
+
+            // Verify parent Canvas exists
+            var parentCanvas = shipIconGameObject.GetComponentInParent<Canvas>();
+            if (parentCanvas == null)
+            {
+                Debug.LogError($"No parent Canvas found for ship icon: {Name}");
+            }
+
+            shipIconInitialized = true;
+            Debug.Log($"🚀 Ship icon initialized for: {Name} (ID: {Id}) - GameObject: {shipIconGameObject != null}, Image: {shipIconImage != null}, Button: {shipIconButton != null}");
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogError($"❌ Error initializing ship icon for {Name}: {e.Message}");
+            Debug.LogError($"❌ Stack trace: {e.StackTrace}");
+        }
     }
 
+    /// <summary>
+    /// Update ship icon position and visibility - SAME FULL LOGIC AS BODY
+    /// </summary>
     public void UpdateIcon(Camera camera, Canvas parentCanvas, float screenEdgeBuffer)
     {
-        // Simple ship icon update - could be enhanced later
+        if (!shipIconInitialized || shipIconGameObject == null || GameObject == null) 
+        {
+            if (!shipIconInitialized && Time.frameCount % 300 == 0) // Log every 300 frames (~5 seconds at 60fps)
+                Debug.LogWarning($"🚀 Ship icon not initialized for {Name}: initialized={shipIconInitialized}, gameObject={shipIconGameObject != null}, parent={GameObject != null}");
+            return;
+        }
+
+        // Convert world position to screen position (SAME AS BODY)
+        Vector3 worldPos = GameObject.transform.position;
+        Vector3 screenPos = camera.WorldToScreenPoint(worldPos);
+
+        // Check if object is in front of camera (SAME AS BODY)
+        if (screenPos.z <= 0)
+        {
+            SetIconVisibility(false);
+            return;
+        }
+
+        // Convert screen position to canvas position (SAME AS BODY)
+        Vector2 canvasPos;
+        bool success = RectTransformUtility.ScreenPointToLocalPointInRectangle(
+            parentCanvas.transform as RectTransform,
+            screenPos,
+            parentCanvas.worldCamera,
+            out canvasPos);
+
+        if (success)
+        {
+            // Update icon position
+            shipIconRect.localPosition = canvasPos;
+        }
+
+        // Show the icon
+        SetIconVisibility(true);
     }
 
-    public void SetIconVisibility(bool visible) { }
+    public void SetIconVisibility(bool visible)
+    {
+        if (shipIconGameObject == null) return;
+        shipIconGameObject.SetActive(visible);
+    }
 
     public void CleanupIcon()
     {
@@ -1047,13 +1541,18 @@ public class ShipWrapper : ITrailProvider, IIconProvider, ICameraTarget
         {
             UnityEngine.Object.DestroyImmediate(shipIconGameObject);
             shipIconGameObject = null;
+            shipIconImage = null;
+            shipIconButton = null;
+            shipIconRect = null;
         }
         shipIconInitialized = false;
+        Debug.Log($"🧹 Ship icon cleaned up for: {Name}");
     }
 
     public void OnIconClicked()
     {
         Debug.Log($"🎯 Ship icon clicked: {Name} (ID: {Id}) - CLICK DETECTED!");
+        Debug.Log($"🔍 Ship icon state - Active: {shipIconGameObject?.activeInHierarchy}, Button: {shipIconButton != null}, Image: {shipIconImage != null}");
 
         // Use the same system as original IconOverlay - trigger UIEvent for camera switching
         UIEvents.TriggerShipSelected((int)Id);
@@ -1063,8 +1562,63 @@ public class ShipWrapper : ITrailProvider, IIconProvider, ICameraTarget
 
         Debug.Log($"📷 Camera switch requested for ship: {Name} (ID: {Id})");
     }
+
     public GameObject GetIconGameObject() => shipIconGameObject;
     public bool IsIconVisible() => shipIconGameObject != null && shipIconGameObject.activeInHierarchy;
+
+    /// <summary>
+    /// Create triangle sprite for ships (different from circle for bodies)
+    /// </summary>
+    private Sprite CreateShipTriangleSprite()
+    {
+        int textureSize = 64;
+        Texture2D texture = new Texture2D(textureSize, textureSize, TextureFormat.RGBA32, false);
+
+        Vector2 center = new Vector2(textureSize * 0.5f, textureSize * 0.5f);
+        float radius = textureSize * 0.45f; // Increased from 0.4f to make triangle larger
+
+        // Create triangle points - made larger and more equilateral
+        Vector2[] trianglePoints = new Vector2[]
+        {
+            new Vector2(center.x, center.y + radius * 0.9f),           // Top point (higher)
+            new Vector2(center.x - radius * 0.8f, center.y - radius * 0.5f), // Bottom left (wider)
+            new Vector2(center.x + radius * 0.8f, center.y - radius * 0.5f)  // Bottom right (wider)
+        };
+
+        for (int x = 0; x < textureSize; x++)
+        {
+            for (int y = 0; y < textureSize; y++)
+            {
+                Vector2 point = new Vector2(x, y);
+                bool insideTriangle = IsPointInTriangle(point, trianglePoints[0], trianglePoints[1], trianglePoints[2]);
+                float alpha = insideTriangle ? 1f : 0f;
+                texture.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
+            }
+        }
+
+        texture.Apply();
+        return Sprite.Create(texture, new Rect(0, 0, textureSize, textureSize), new Vector2(0.5f, 0.5f));
+    }
+
+    /// <summary>
+    /// Helper method to check if point is inside triangle
+    /// </summary>
+    private bool IsPointInTriangle(Vector2 pt, Vector2 v1, Vector2 v2, Vector2 v3)
+    {
+        float d1 = Sign(pt, v1, v2);
+        float d2 = Sign(pt, v2, v3);
+        float d3 = Sign(pt, v3, v1);
+
+        bool hasNeg = (d1 < 0) || (d2 < 0) || (d3 < 0);
+        bool hasPos = (d1 > 0) || (d2 > 0) || (d3 > 0);
+
+        return !(hasNeg && hasPos);
+    }
+
+    private float Sign(Vector2 p1, Vector2 p2, Vector2 p3)
+    {
+        return (p1.x - p3.x) * (p2.y - p3.y) - (p2.x - p3.x) * (p1.y - p3.y);
+    }
     #endregion
 
     #region ICameraTarget Implementation (Real Logic)
@@ -1134,12 +1688,19 @@ public static class SimulationObjectRegistry
         {
             for (int i = 0; i < data.ships.Count; i++)
             {
-                var wrapper = new ShipWrapper(data.ships[i], i);
+                var shipData = data.ships[i];
+                Debug.Log($"🚀 Creating ship wrapper for: {shipData.name} (ID: {shipData.id}, Index: {i})");
+                var wrapper = new ShipWrapper(shipData, i);
                 wrapper.InitializeServices(manager);
                 allObjects.Add(wrapper);
                 objectLookup[wrapper.Id] = wrapper;
+                Debug.Log($"🚀 Ship wrapper registered: {wrapper.Name} (IsShip: {wrapper.IsShip})");
             }
             Debug.Log($"✅ Created {data.ships.Count} ship wrappers");
+        }
+        else
+        {
+            Debug.LogWarning("⚠️ No ships found in SimulationData");
         }
 
         isInitialized = true;
@@ -1294,12 +1855,41 @@ public static class SimulationManagerExtensions
 
         // Initialize icons for all icon providers
         var iconProviders = SimulationObjectRegistry.GetIconProviders().ToList();
+        Debug.Log($"✅ Found {iconProviders.Count} icon providers to initialize");
+        
+        int shipCount = 0;
+        int bodyCount = 0;
 
         foreach (var iconProvider in iconProviders)
         {
+            if (iconProvider.IsShip)
+            {
+                shipCount++;
+                Debug.Log($"🚀 Initializing ship icon: {iconProvider.Name} (ID: {iconProvider.Id}, Color: {iconProvider.Color})");
+            }
+            else
+            {
+                bodyCount++;
+                Debug.Log($"🌍 Initializing body icon: {iconProvider.Name} (ID: {iconProvider.Id}, Color: {iconProvider.Color})");
+            }
+            
             Sprite spriteToUse = iconProvider.IsShip ? iconConfig.defaultShipSprite : iconConfig.defaultBodySprite;
+            Debug.Log($"🎨 Using sprite for {iconProvider.Name}: {(spriteToUse != null ? spriteToUse.name : "AUTO-GENERATED")}, Size: {iconConfig.defaultSize}, Alpha: {iconConfig.defaultAlpha}");
+            
             iconProvider.InitializeIcon(iconParent, spriteToUse, iconConfig.defaultSize, iconConfig.defaultAlpha);
+            
+            // Verify initialization
+            if (iconProvider.IsIconVisible())
+            {
+                Debug.Log($"✅ Icon successfully initialized and visible for: {iconProvider.Name}");
+            }
+            else
+            {
+                Debug.Log($"⚠️ Icon initialized but not visible for: {iconProvider.Name}");
+            }
         }
+        
+        Debug.Log($"✅ Icon initialization complete - Bodies: {bodyCount}, Ships: {shipCount}");
 
     }
 

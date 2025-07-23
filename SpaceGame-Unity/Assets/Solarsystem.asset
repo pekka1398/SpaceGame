@@ -135,7 +135,7 @@ MonoBehaviour:
     id: 100
     mass_solar_masses: 0.0000000001
     radius_km: 70000
-    color: {r: 0, g: 0, b: 0, a: 0}
+    color: {r: 1, g: 1, b: 0, a: 1}
     initialPosition_au:
       x: -0.5026836336415426
       y: 0.0002040834920536656
