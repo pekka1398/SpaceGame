@@ -151,7 +151,7 @@ public class SimulationManager : MonoBehaviour
             return;
         }
         InitializeSimulation();
-        
+
         // NEW: Initialize wrapper system
         this.InitializeWrapperSystem();
     }
@@ -201,7 +201,7 @@ public class SimulationManager : MonoBehaviour
     {
         // NEW: Cleanup wrapper system
         this.CleanupWrapperSystem();
-        
+
         CleanupSimulation();
     }
 

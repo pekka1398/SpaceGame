@@ -1,5 +1,5 @@
 use glam::DVec3;
-use super::physics::{Body, Ship, SimulationCore};
+use super::physics::{Body, Ship, Simulation};
 use std::slice;
 use std::panic::AssertUnwindSafe;
 
@@ -165,7 +165,7 @@ impl From<Ship> for FfiBody {
 /// // Initialize Earth at 1 AU with orbital velocity
 /// bodies[1] = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 3.003e-6, 2};
 /// 
-/// SimulationCore* sim = simulation_create(bodies, 2, 0.01, 1e-6);
+/// Simulation* sim = simulation_create(bodies, 2, 0.01, 1e-6);
 /// if (sim == nullptr) {
 ///     // Handle creation failure
 /// }
@@ -182,7 +182,7 @@ pub unsafe extern "C" fn simulation_create(
     bodies_count: usize,
     dt: f64,
     min_dist_sq: f64
-) -> *mut SimulationCore {
+) -> *mut Simulation {
     if bodies_ptr.is_null() || bodies_count == 0 {
         return std::ptr::null_mut();
     }
@@ -199,7 +199,7 @@ pub unsafe extern "C" fn simulation_create(
             .collect();
         
         // Create simulation instance, properly handle Option return value
-        SimulationCore::new(&bodies, dt, min_dist_sq)
+        Simulation::new(&bodies, dt, min_dist_sq)
     });
     
     match result {
@@ -233,13 +233,13 @@ pub unsafe extern "C" fn simulation_create(
 /// 
 /// ## Example Usage
 /// ```c
-/// SimulationCore* sim = simulation_create(bodies, count, dt, min_dist);
+/// Simulation* sim = simulation_create(bodies, count, dt, min_dist);
 /// // ... use simulation ...
 /// simulation_destroy(sim);
 /// sim = nullptr; // Good practice to prevent accidental reuse
 /// ```
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn simulation_destroy(sim_ptr: *mut SimulationCore) {
+pub unsafe extern "C" fn simulation_destroy(sim_ptr: *mut Simulation) {
     if !sim_ptr.is_null() {
         unsafe {
             let _ = Box::from_raw(sim_ptr);
@@ -292,7 +292,7 @@ pub unsafe extern "C" fn simulation_destroy(sim_ptr: *mut SimulationCore) {
 /// * No return value - errors are logged to stderr
 /// * Simulation remains in consistent state even if advancement fails
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn simulation_prolong_all_trajectory(sim_ptr: *mut SimulationCore, t_target: f64) ->f64{
+pub unsafe extern "C" fn simulation_prolong_all_trajectory(sim_ptr: *mut Simulation, t_target: f64) ->f64{
     if sim_ptr.is_null() {
         return 0.0;
     }
@@ -384,7 +384,7 @@ pub unsafe extern "C" fn simulation_prolong_all_trajectory(sim_ptr: *mut Simulat
 /// ```
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn simulation_get_all_celestials_positions_at_time(
-    sim_ptr: *const SimulationCore,
+    sim_ptr: *const Simulation,
     t: f64,
     out_positions: *mut FfiVec3,
     buffer_capacity: usize,
@@ -490,7 +490,7 @@ pub unsafe extern "C" fn simulation_get_all_celestials_positions_at_time(
 /// ```
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn simulation_get_all_celestials_positions_and_velocities_at_time(
-    sim_ptr: *const SimulationCore,
+    sim_ptr: *const Simulation,
     t: f64,
     out_positions: *mut FfiVec3,
     out_velocities: *mut FfiVec3,
@@ -581,7 +581,7 @@ pub unsafe extern "C" fn simulation_get_all_celestials_positions_and_velocities_
 /// ```
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn simulation_add_ship(
-    sim_ptr: *mut SimulationCore, 
+    sim_ptr: *mut Simulation, 
     ship: FfiBody
 ) -> u64 {
     if sim_ptr.is_null() {
@@ -659,7 +659,7 @@ pub unsafe extern "C" fn simulation_add_ship(
 /// ```
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn simulation_remove_ship(
-    sim_ptr: *mut SimulationCore, 
+    sim_ptr: *mut Simulation, 
     ship_id: u64
 ) -> u32 {
     if sim_ptr.is_null() {
@@ -706,7 +706,7 @@ pub unsafe extern "C" fn simulation_remove_ship(
 /// 1 if the query was successful, 0 if the ship was not found, time is out of range, or an error occurred
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn simulation_get_single_ship_position_and_velocity_at_time(
-    sim_ptr: *const SimulationCore,
+    sim_ptr: *const Simulation,
     ship_id: u64,
     t: f64,
     out_position: *mut FfiVec3,
@@ -773,7 +773,7 @@ pub unsafe extern "C" fn simulation_get_single_ship_position_and_velocity_at_tim
 /// - An error occurs during calculation
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn simulation_get_all_ships_positions_and_velocities_at_time(
-    sim_ptr: *const SimulationCore,
+    sim_ptr: *const Simulation,
     t: f64,
     out_positions: *mut FfiVec3,
     out_velocities: *mut FfiVec3,

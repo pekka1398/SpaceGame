@@ -232,7 +232,7 @@ impl CelestialBodiesSnapshot {
 /// The internal, generic core of the simulation.
 /// This struct is parameterized by the maximum number of bodies `N` it can hold.
 /// It is not public and is managed by the `Simulation` enum.
-pub struct SimulationCore {
+pub struct Simulation {
     // Celestial bodies system
     current_snapshot: CelestialBodiesSnapshot,
     last_snapshot: CelestialBodiesSnapshot,
@@ -258,7 +258,7 @@ pub struct SimulationCore {
     temp_accelerations_t_plus_1: Vec<DVec3>,
 }
 
-impl SimulationCore {
+impl Simulation {
     pub fn new(initial_bodies: &Vec<Body>, dt: f64, min_dist_sq: f64) -> Option<Self> {
         let bodies_count = initial_bodies.len();
         if bodies_count == 0 {
@@ -528,3 +528,4 @@ impl SimulationCore {
         }
     }
 }
+
