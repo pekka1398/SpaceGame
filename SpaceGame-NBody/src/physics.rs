@@ -252,9 +252,10 @@ pub struct SimulationCore {
     min_distance_au_sq: f64,
 
     // Performance optimization: pre-allocated working vectors
-    temp_positions: Vec<DVec3>,
-    temp_velocities: Vec<DVec3>,
-    temp_accelerations: Vec<DVec3>,
+    // temp_positions: Vec<DVec3>,
+    // temp_velocities: Vec<DVec3>,
+    temp_accelerations_t: Vec<DVec3>,
+    temp_accelerations_t_plus_1: Vec<DVec3>,
 }
 
 impl SimulationCore {
@@ -267,7 +268,7 @@ impl SimulationCore {
         let current_snapshot = CelestialBodiesSnapshot::new(initial_bodies.clone(), 0.0);
         let last_snapshot = CelestialBodiesSnapshot::new(initial_bodies.clone(), 0.0);
         
-        let s = Self {
+        let mut s = Self {
             current_snapshot,
             last_snapshot,
             joint_trajectories: JointTrajectory::new(bodies_count),
@@ -285,10 +286,20 @@ impl SimulationCore {
             min_distance_au_sq: min_dist_sq,
             
             // Pre-allocate working vectors to avoid repeated allocations
-            temp_positions: Vec::with_capacity(bodies_count),
-            temp_velocities: Vec::with_capacity(bodies_count),
-            temp_accelerations: vec![DVec3::ZERO; bodies_count],
+            temp_accelerations_t: vec![DVec3::ZERO; bodies_count],
+            temp_accelerations_t_plus_1: vec![DVec3::ZERO; bodies_count],
         };
+
+        for i in 0..s.bodies_count {
+            for j in (i + 1)..s.bodies_count {
+                let (accel_i, accel_j) = s.calculate_pairwise_acceleration(i, j);
+                
+                // Accumulate to temporary acceleration vectors
+                s.temp_accelerations_t_plus_1[i]+= accel_i;
+                s.temp_accelerations_t_plus_1[j]+= accel_j;
+            }
+        }
+        
         
         Some(s)
     }
@@ -325,31 +336,33 @@ impl SimulationCore {
     // advance a single step of integration for celestial bodies
     fn advance(&mut self) {
         // n body algorithm here
-        self.temp_accelerations.fill(DVec3::ZERO); 
-        
+        for (i, body) in self.current_snapshot.bodies.iter_mut().enumerate() {
+            body.position_by_au += body.velocity_by_au_per_sim_time * self.dt_by_sim_time;
+            body.position_by_au += 0.5 * self.temp_accelerations_t[i] * self.dt_by_sim_time * self.dt_by_sim_time;
+        }
+        for i in 0..self.bodies_count {
+            // Reset temporary accelerations for this step
+            self.temp_accelerations_t_plus_1[i] = DVec3::ZERO;
+        }
+
         // Calculate gravitational interactions between each pair of celestial bodies
         for i in 0..self.bodies_count {
             for j in (i + 1)..self.bodies_count {
                 let (accel_i, accel_j) = self.calculate_pairwise_acceleration(i, j);
                 
                 // Accumulate to temporary acceleration vectors
-                self.temp_accelerations[i] += accel_i;
-                self.temp_accelerations[j] += accel_j;
+                self.temp_accelerations_t_plus_1[i]+= accel_i;
+                self.temp_accelerations_t_plus_1[j]+=accel_j;
             }
         }
         
         for (i, body) in self.current_snapshot.bodies.iter_mut().enumerate() {
-            // Use values from temporary acceleration vectors
-            let acceleration = self.temp_accelerations[i];
-            
-            // Update velocity: v = v + a * dt
-            body.velocity_by_au_per_sim_time += acceleration * self.dt_by_sim_time;
-            
-            // Update position: x = x + v * dt
-            body.position_by_au += body.velocity_by_au_per_sim_time * self.dt_by_sim_time;
+ 
+            body.velocity_by_au_per_sim_time += 0.5 * self.dt_by_sim_time*( self.temp_accelerations_t[i] + self.temp_accelerations_t_plus_1[i]);
         }
 
         self.current_snapshot.time += self.dt_by_sim_time;
+        self.temp_accelerations_t.clone_from(&self.temp_accelerations_t_plus_1);
 
         // n body algorithm end
         

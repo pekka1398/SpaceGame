@@ -671,5 +671,8 @@ simulation積分(積分步長) 可以異步自適應步長->snapshots(buffer len
 
 
 
-
+1算x(t+dt)=x(t)+v(t)dt+1/2a(t)dt^2
+2算a(t+dt)=sum F(x(t+dt))/m
+3算v(t+dt)=v(t)+1/2(a(t)+a(t+dt))dt
+從而得到下一個系統的狀態
 
