@@ -1,0 +1,147 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c70fe476efabfd04088d5469e252c856, type: 3}
+  m_Name: SimulationData
+  m_EditorClassIdentifier: 
+  bodies:
+  - name: Sun
+    id: 0
+    mass_solar_masses: 1
+    radius_km: 700000
+    color: {r: 1, g: 0.8103016, b: 0, a: 0}
+    initialPosition_au:
+      x: -0.007030714858155521
+      y: 0.0002044167491892963
+      z: -0.002938928295558255
+    initialVelocity_au_per_day:
+      x: 0.000005540793736412308
+      y: -0.00000009879167763633761
+      z: -0.00000725436915491175
+  - name: Mercury
+    id: 1
+    mass_solar_masses: 0.00000016601142
+    radius_km: 700000
+    color: {r: 1, g: 0.89130425, b: 0.5691823, a: 0}
+    initialPosition_au:
+      x: 0.2688705183725651
+      y: -0.05086669670601775
+      z: -0.3181221965672677
+    initialVelocity_au_per_day:
+      x: 0.01558455209420323
+      y: 0.0001941535758716769
+      z: 0.01987492183808844
+  - name: Venus
+    id: 2
+    mass_solar_masses: 0.00000244783
+    radius_km: 700000
+    color: {r: 1, g: 0.8773132, b: 0, a: 0}
+    initialPosition_au:
+      x: -0.6053670368022286
+      y: 0.029216706002742
+      z: -0.4070914613792264
+    initialVelocity_au_per_day:
+      x: 0.01118539549259854
+      y: -0.0008757864850224808
+      z: -0.01686369027690784
+  - name: Earth
+    id: 3
+    mass_solar_masses: 0.000003003
+    radius_km: 700000
+    color: {r: 0, g: 0.27425385, b: 1, a: 0}
+    initialPosition_au:
+      x: -0.5026836336415426
+      y: 0.0002040834920536656
+      z: 0.8471082497368597
+    initialVelocity_au_per_day:
+      x: -0.01513015395735907
+      y: -0.0000007728014273448114
+      z: -0.008734287768339349
+  - name: Mars
+    id: 4
+    mass_solar_masses: 0.000003003
+    radius_km: 700000
+    color: {r: 1, g: 0.036969066, b: 0, a: 0}
+    initialPosition_au:
+      x: 1.367965713243239
+      y: -0.02770952935215633
+      z: 0.2780415513442136
+    initialVelocity_au_per_day:
+      x: -0.002259548388262281
+      y: 0.0003678171201934892
+      z: 0.01489743747067889
+  - name: Jupiter
+    id: 5
+    mass_solar_masses: 0.0009546
+    radius_km: 700000
+    color: {r: 1, g: 0.8933205, b: 0.64465404, a: 0}
+    initialPosition_au:
+      x: 3.903239781255121
+      y: -0.1000605749023724
+      z: 3.059908951118389
+    initialVelocity_au_per_day:
+      x: -0.004748309834955463
+      y: 0.00008024595337687022
+      z: 0.006294395169092686
+  - name: Saturn
+    id: 6
+    mass_solar_masses: 0.000955
+    radius_km: 700000
+    color: {r: 1, g: 0.5347424, b: 0, a: 0}
+    initialPosition_au:
+      x: 6.315212173434571
+      y: -0.3668381971127535
+      z: 6.642429755584056
+    initialVelocity_au_per_day:
+      x: -0.004335046808077708
+      y: 0.0001053883062768876
+      z: 0.003833935774683336
+  - name: Uranus
+    id: 7
+    mass_solar_masses: 0.00005
+    radius_km: 700000
+    color: {r: 0, g: 0.8685653, b: 1, a: 0}
+    initialPosition_au:
+      x: 14.47694301128681
+      y: -0.2384189509195435
+      z: -13.68504858507087
+    initialVelocity_au_per_day:
+      x: 0.002672825610720258
+      y: -0.00002467347636918509
+      z: 0.002675326680498684
+  - name: Neptune
+    id: 8
+    mass_solar_masses: 0.0000515
+    radius_km: 700000
+    color: {r: 0, g: 0.27425385, b: 1, a: 0}
+    initialPosition_au:
+      x: 16.85527541047791
+      y: 0.1255568994847331
+      z: -24.96000248735925
+    initialVelocity_au_per_day:
+      x: 0.002580965691606466
+      y: -0.0000956322756988413
+      z: 0.001775099141712734
+  ships:
+  - name: Ship1
+    id: 100
+    mass_solar_masses: 0.0000000001
+    radius_km: 70000
+    color: {r: 1, g: 1, b: 0, a: 1}
+    initialPosition_au:
+      x: -0.5026836336415426
+      y: 0.0002040834920536656
+      z: 1
+    initialVelocity_au_per_day:
+      x: -0.01513015395735907
+      y: -0.0000007728014273448114
+      z: -0.008734287768339349
+  bodyPrefab: {fileID: 0}

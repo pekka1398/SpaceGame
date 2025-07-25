@@ -1,0 +1,42 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: df33c17e1a8cffa45afc91c2078a6215, type: 3}
+  m_Name: SimulationSettings
+  m_EditorClassIdentifier: 
+  worldScale: 10
+  visualRadiusScale: 1
+  dt_by_sim_time: 0.01721420632
+  minDistanceAuSquared: 0.0000000001
+  defaultWidth: 0.01
+  pastTrailMaterial: {fileID: 0}
+  futureTrailMaterial: {fileID: 0}
+  bodyPastColor: {r: 1, g: 0, b: 0, a: 1}
+  bodyFutureColor: {r: 0, g: 0, b: 1, a: 1}
+  shipPastColor: {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
+  shipFutureColor: {r: 0, g: 1, b: 1, a: 1}
+  samplingInterval: 0.001
+  maxPointsPerSegment: 1000
+  defaultSize: 24
+  defaultAlpha: 0.7
+  defaultBodySprite: {fileID: 0}
+  defaultShipSprite: {fileID: 0}
+  screenEdgeBuffer: 50
+  fadeSpeed: 3
+  enableIconSelection: 1
+  defaultBodyDistance: 10
+  defaultShipDistance: 5
+  minDistance: 1
+  transitionDuration: 1.5
+  mouseSensitivity: 2
+  zoomSensitivity: 1
+  minPhiAngle: -80
+  maxPhiAngle: 80

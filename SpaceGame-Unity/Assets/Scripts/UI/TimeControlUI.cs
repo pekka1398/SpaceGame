@@ -23,7 +23,7 @@ public class TimeControlUI : MonoBehaviour
     [Tooltip("Use logarithmic scale for time scale slider")]
     public bool useLogScale = true;
 
-    private SimulationManager simulationManager;
+    private SimulationManager SimulationManager;
 
     void Start()
     {
@@ -40,8 +40,8 @@ public class TimeControlUI : MonoBehaviour
     void InitializeReferences()
     {
         // Find SimulationManager in scene
-        simulationManager = FindFirstObjectByType<SimulationManager>();
-        if (simulationManager == null)
+        SimulationManager = FindFirstObjectByType<SimulationManager>();
+        if (SimulationManager == null)
         {
             Debug.LogError("TimeControlUI: SimulationManager not found in scene!");
             return;
@@ -56,7 +56,7 @@ public class TimeControlUI : MonoBehaviour
 
     void SetupTimeScaleSlider()
     {
-        if (timeScaleSlider == null || simulationManager == null) return;
+        if (timeScaleSlider == null || SimulationManager == null) return;
 
         // Configure slider range
         if (useLogScale)
@@ -66,7 +66,7 @@ public class TimeControlUI : MonoBehaviour
             timeScaleSlider.maxValue = Mathf.Log10(maxTimeScale);
             
             // Set initial value based on current timeScale
-            float currentLogValue = Mathf.Log10(simulationManager.timeScale);
+            float currentLogValue = Mathf.Log10(SimulationManager.TimeScale);
             timeScaleSlider.value = currentLogValue;
         }
         else
@@ -74,13 +74,13 @@ public class TimeControlUI : MonoBehaviour
             // Linear scale
             timeScaleSlider.minValue = minTimeScale;
             timeScaleSlider.maxValue = maxTimeScale;
-            timeScaleSlider.value = simulationManager.timeScale;
+            timeScaleSlider.value = SimulationManager.TimeScale;
         }
     }
 
     void OnTimeScaleSliderChanged(float sliderValue)
     {
-        if (simulationManager == null) return;
+        if (SimulationManager == null) return;
 
         float newTimeScale;
         
@@ -95,30 +95,30 @@ public class TimeControlUI : MonoBehaviour
         }
 
         // Apply the new time scale
-        simulationManager.timeScale = newTimeScale;
+        SimulationManager.TimeScale = newTimeScale;
     }
 
     void UpdateUI()
     {
-        if (simulationManager == null) return;
+        if (SimulationManager == null) return;
 
         // Update time scale display
         if (timeScaleText != null)
         {
-            if (simulationManager.timeScale >= 1f)
+            if (SimulationManager.TimeScale >= 1f)
             {
-                timeScaleText.text = $"Time Scale: {simulationManager.timeScale:F1}x";
+                timeScaleText.text = $"Time Scale: {SimulationManager.TimeScale:F1}x";
             }
             else
             {
-                timeScaleText.text = $"Time Scale: {simulationManager.timeScale:F2}x";
+                timeScaleText.text = $"Time Scale: {SimulationManager.TimeScale:F2}x";
             }
         }
 
         // Update global time display
         if (globalTimeText != null)
         {
-            float timeInSeconds = (float)simulationManager.current_gametime_by_second;
+            float timeInSeconds = (float)SimulationManager.current_gametime_by_second;
             
             // Format time display based on magnitude
             if (timeInSeconds < 60f)
@@ -149,11 +149,11 @@ public class TimeControlUI : MonoBehaviour
             
             if (useLogScale)
             {
-                targetSliderValue = Mathf.Log10(simulationManager.timeScale);
+                targetSliderValue = Mathf.Log10(SimulationManager.TimeScale);
             }
             else
             {
-                targetSliderValue = simulationManager.timeScale;
+                targetSliderValue = SimulationManager.TimeScale;
             }
 
             // Only update if there's a significant difference to avoid feedback loops
@@ -166,25 +166,25 @@ public class TimeControlUI : MonoBehaviour
 
     public void SetTimeScale(float newTimeScale)
     {
-        if (simulationManager != null)
+        if (SimulationManager != null)
         {
-            simulationManager.timeScale = Mathf.Clamp(newTimeScale, minTimeScale, maxTimeScale);
+            SimulationManager.TimeScale = Mathf.Clamp(newTimeScale, minTimeScale, maxTimeScale);
         }
     }
 
     public void PauseTime()
     {
-        if (simulationManager != null)
+        if (SimulationManager != null)
         {
-            simulationManager.timeScale = 0f;
+            SimulationManager.TimeScale = 0f;
         }
     }
 
     public void ResumeTime()
     {
-        if (simulationManager != null && simulationManager.timeScale == 0f)
+        if (SimulationManager != null && SimulationManager.TimeScale == 0f)
         {
-            simulationManager.timeScale = 1f;
+            SimulationManager.TimeScale = 1f;
         }
     }
 

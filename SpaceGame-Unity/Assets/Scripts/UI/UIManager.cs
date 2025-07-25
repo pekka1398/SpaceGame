@@ -65,21 +65,10 @@ public class UIManager : MonoBehaviour
         SetupEventSubscriptions();
 
         // Initialize UI components
-        // Defer initial icon visibility setting to avoid race condition with SimulationManager
-        StartCoroutine(SetInitialIconVisibilityWhenReady());
+        // Set initial icon visibility
+        SetIconVisibility(iconOverlayVisible);
     }
 
-    private System.Collections.IEnumerator SetInitialIconVisibilityWhenReady()
-    {
-        // Wait until SimulationObjectRegistry is initialized
-        while (!SimulationObjectRegistry.IsInitialized)
-        {
-            yield return null; // Wait one frame
-        }
-        
-        // Now safely set initial icon visibility
-        SetWrapperIconVisibility(iconOverlayVisible);
-    }
 
     void Update()
     {
@@ -116,8 +105,7 @@ public class UIManager : MonoBehaviour
             hudParent = hudParentGO.transform;
         }
 
-        // Icon functionality now handled by SimulationObjectWrappers system
-        // No need to create separate icon overlay component
+        // Icon functionality now handled by Icon components on each GameObject
 
         // Find or create time control UI component
         if (timeControlUI == null && hudParent != null)
@@ -310,8 +298,8 @@ public class UIManager : MonoBehaviour
     {
         iconOverlayVisible = !iconOverlayVisible;
 
-        // Toggle icon visibility through wrapper system
-        SetWrapperIconVisibility(iconOverlayVisible);
+        // Toggle icon visibility through component system
+        SetIconVisibility(iconOverlayVisible);
 
         // Trigger global event for other systems that might care
         UIEvents.TriggerIconOverlayToggled(iconOverlayVisible);
@@ -328,8 +316,8 @@ public class UIManager : MonoBehaviour
         {
             iconOverlayVisible = visible;
 
-            // Set icon visibility through wrapper system
-            SetWrapperIconVisibility(iconOverlayVisible);
+            // Set icon visibility through component system
+            SetIconVisibility(iconOverlayVisible);
 
             UIEvents.TriggerIconOverlayToggled(iconOverlayVisible);
         }
@@ -348,10 +336,8 @@ public class UIManager : MonoBehaviour
     void SetupEventSubscriptions()
     {
         // Subscribe to UI events for coordination
-        UIEvents.OnCelestialBodySelected += OnCelestialBodySelected;
-        UIEvents.OnShipSelected += OnShipSelected;
+        UIEvents.OnBodySelected += OnBodySelected;
         UIEvents.OnCameraTargetChanged += OnCameraTargetChanged;
-        UIEvents.OnCameraTargetChangedToShip += OnCameraTargetChangedToShip;
 
         // Future: Subscribe to more events as needed
     }
@@ -359,78 +345,71 @@ public class UIManager : MonoBehaviour
     void CleanupEventSubscriptions()
     {
         // Unsubscribe from events to prevent memory leaks
-        UIEvents.OnCelestialBodySelected -= OnCelestialBodySelected;
-        UIEvents.OnShipSelected -= OnShipSelected;
+        UIEvents.OnBodySelected -= OnBodySelected;
         UIEvents.OnCameraTargetChanged -= OnCameraTargetChanged;
-        UIEvents.OnCameraTargetChangedToShip -= OnCameraTargetChangedToShip;
     }
 
     /// <summary>
-    /// Set icon visibility through the wrapper system instead of CelestialBodyIconOverlay
+    /// Set icon visibility through the component system
     /// </summary>
-    private void SetWrapperIconVisibility(bool visible)
+    private void SetIconVisibility(bool visible)
     {
-        if (SimulationObjectRegistry.IsInitialized)
+        if (SimulationManager.Instance != null)
         {
-            var iconProviders = SimulationObjectRegistry.GetIconProviders();
-            foreach (var iconProvider in iconProviders)
+            int iconCount = 0;
+            foreach (var obj in SimulationManager.Instance.objMap.Values)
             {
-                iconProvider.SetIconVisibility(visible);
+                var iconComponent = obj.GetComponent<Icon>();
+                if (iconComponent != null)
+                {
+                    iconComponent.SetIconVisibility(visible);
+                    iconCount++;
+                }
             }
             
-            Debug.Log($"Set wrapper icon visibility: {(visible ? "ON" : "OFF")} for {iconProviders.Count()} icons");
+            Debug.Log($"Set icon visibility: {(visible ? "ON" : "OFF")} for {iconCount} icons");
         }
-        // Note: No warning needed here since SetInitialIconVisibilityWhenReady() handles the timing properly
     }
 
-    void OnCelestialBodySelected(int bodyId)
+    void OnBodySelected(long bodyId)
     {
-        // UIManager coordinates responses to celestial body selection
-        selectedBodyId = bodyId;
-        selectedShipId = -1; // Clear ship selection when body is selected
+        // UIManager coordinates responses to body/ship selection
+        // Handle both bodies and ships through the unified OnBodySelected event
+        if (SimulationManager.data.HasBody(bodyId)  )
+        {
+            selectedBodyId = (int)bodyId;
+            selectedShipId = -1;
+            Debug.Log($"UIManager: Celestial body {bodyId} selected");
+        }
+        else if (SimulationManager.data.HasShip(bodyId))
+        {
+            selectedShipId = (int)bodyId;
+            selectedBodyId = -1;
+            Debug.Log($"UIManager: Ship {bodyId} selected");
+        }
 
-        Debug.Log($"UIManager: Celestial body {bodyId} selected");
-
-        // Trigger camera target change for celestial body
+        // Trigger camera target change
         UIEvents.TriggerCameraTargetChanged(bodyId);
 
         // Future: Update information panels, minimap focus, etc.
     }
 
-    void OnShipSelected(int shipId)
+    void OnCameraTargetChanged(long targetId)
     {
-        // UIManager coordinates responses to ship selection
-        selectedShipId = shipId;
-        selectedBodyId = -1; // Clear body selection when ship is selected
-
-        Debug.Log($"UIManager: Ship {shipId} selected");
-
-        // Trigger camera target change for ship
-        UIEvents.TriggerCameraTargetChangedToShip(shipId);
-
-        // Future: Update ship information panels, trajectory display, etc.
-    }
-
-    void OnCameraTargetChanged(int bodyId)
-    {
-        // Respond to camera target changes to celestial bodies
-        Debug.Log($"UIManager: Camera target changed to body {bodyId}");
+        // Respond to camera target changes (both bodies and ships)
+        if (SimulationManager.data.HasBody(targetId))
+        {
+            Debug.Log($"UIManager: Camera target changed to body {targetId}");
+        }
+        else if (SimulationManager.data.HasShip(targetId))
+        {
+            Debug.Log($"UIManager: Camera target changed to ship {targetId}");
+        }
 
         // Future: Update UI to reflect new camera target
         // - Update target name display
-        // - Highlight selected body in UI
+        // - Highlight selected object in UI
         // - Update minimap focus
-    }
-
-    void OnCameraTargetChangedToShip(int shipId)
-    {
-        // Respond to camera target changes to ships
-        Debug.Log($"UIManager: Camera target changed to ship {shipId}");
-
-        // Future: Update UI to reflect new ship camera target
-        // - Update target name display
-        // - Show ship information panel
-        // - Update trajectory visualization
     }
     #endregion
 
@@ -524,7 +503,7 @@ public class UIManager : MonoBehaviour
     {
         if (HasSelectedShip())
         {
-            UIEvents.TriggerCameraTargetChangedToShip(selectedShipId);
+            UIEvents.TriggerCameraTargetChanged(selectedShipId);
         }
     }
     #endregion
@@ -543,13 +522,27 @@ public class UIManager : MonoBehaviour
         GUILayout.Label($"Icon Overlay: {(iconOverlayVisible ? "VISIBLE" : "HIDDEN")}");
         GUILayout.Label($"Toggle Key: {iconToggleKey}");
 
-        // Display wrapper system icon statistics
-        if (SimulationObjectRegistry.IsInitialized)
+        // Display component system icon statistics
+        if (SimulationManager.Instance != null)
         {
-            var iconProviders = SimulationObjectRegistry.GetIconProviders().ToList();
-            var bodyIcons = iconProviders.Where(p => !p.IsShip).Count();
-            var shipIcons = iconProviders.Where(p => p.IsShip).Count();
-            GUILayout.Label($"Total Icon Count: {iconProviders.Count}");
+            int totalIcons = 0;
+            int bodyIcons = 0;
+            int shipIcons = 0;
+            
+            foreach (var kvp in SimulationManager.Instance.objMap)
+            {
+                var iconComponent = kvp.Value.GetComponent<Icon>();
+                if (iconComponent != null)
+                {
+                    totalIcons++;
+                    if (SimulationManager.data.HasBody(kvp.Key))
+                        bodyIcons++;
+                    else if (SimulationManager.data.HasShip(kvp.Key))
+                        shipIcons++;
+                }
+            }
+            
+            GUILayout.Label($"Total Icon Count: {totalIcons}");
             GUILayout.Label($"Body Icons: {bodyIcons}");
             GUILayout.Label($"Ship Icons: {shipIcons}");
         }

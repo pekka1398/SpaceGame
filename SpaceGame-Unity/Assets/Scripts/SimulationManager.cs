@@ -6,56 +6,29 @@ using System.Linq;
 
 public class SimulationManager : MonoBehaviour
 {
-    [Tooltip("將您的 Simulation Data 設定檔拖曳到此處")]
-    public SimulationData data;
-    [Header("Planet Generation")]
-    [Tooltip("Planet generator component for creating textured planets.")]
+    public static SimulationManager Instance { get; private set; }
+    [SerializeField] private SimulationData simulationData;
+    [SerializeField] private SimulationSettings simulationSettings;
+
+    public static SimulationData data { get; private set; }
+    public static SimulationSettings settings { get; private set; }
     public PlanetGenerator planetGenerator;
 
-    #region Unit Conversion Constants
-    // 1 年對應的模擬時間單位 (2 * PI)
+    #region Unit 
     private const double SIM_TIME_UNITS_PER_YEAR = 2.0 * Math.PI;
-    // 1 天對應的模擬時間單位 (2 * PI / 365.25)
     private const double SIM_TIME_UNITS_PER_DAY = SIM_TIME_UNITS_PER_YEAR / 365.25;
-    // 1 年的秒數 (365.25 天)
     private const double SECONDS_PER_YEAR = 31557600.0;
-    // 1 天的秒數
     private const double SECONDS_PER_DAY = 86400.0;
-    // 1 天文單位對應的公里數
     private const double KM_PER_AU = 149597870.7;
+
+    public static double SecondsToSimTime(double seconds)
+    {
+        return seconds / SECONDS_PER_YEAR * SIM_TIME_UNITS_PER_YEAR;
+    }
     #endregion
 
-    #region Visualization Constants
-    [Header("Visualization")]
-    [Tooltip("世界單位與天文單位 (AU) 的比例。1 表示 1 Unity 單位 = 1 AU。")]
-    public float worldScale = 10f;
 
-    [Tooltip("將天體半徑 (公里) 縮放到可視大小的比例因子。")]
-    public float visualRadiusScale = 1f;
-    #endregion
-
-    #region Time Control
-    [Header("Time Control")]
-    [Tooltip("時間流逝的倍率。1.0 表示真實時間，100.0 表示 100 倍速。")]
-    [Range(0f, 100000f)]
-    public float timeScale = 1.0f;
-    public double dt_by_sim_time = 0.01721420632; // 1 day approximately 
-    public double minDistanceAuSquared = 1e-10; // Minimum distance squared for gravitational calculations, in AU²
-    #endregion
-
-    #region Trail Settings
-    [Header("Trail Settings")]
-    [Tooltip("Configuration for orbital trail rendering")]
-    public TrailServiceConfig trailConfig = new TrailServiceConfig();
-    #endregion
-
-    #region Icon Settings
-    [Header("Icon Settings")]
-    [Tooltip("Configuration for celestial body and ship icons")]
-    public IconServiceConfig iconConfig = new IconServiceConfig();
-    #endregion
-
-    #region FFI Constants and Structs
+    #region FFI
     private const string DllName = "spacegame_nbody";
 
     [StructLayout(LayoutKind.Sequential)]
@@ -123,9 +96,9 @@ public class SimulationManager : MonoBehaviour
 
     #region Runtime Variables
     private IntPtr simulationPtr;
-    // We can use a List here because the order from SimulationData is preserved.
-    public static List<GameObject> bodyGameObjects;
-    public static List<GameObject> shipGameObjects;
+
+    public Dictionary<long, GameObject> objMap = new Dictionary<long, GameObject>();
+
     private FfiVec3[] positions_from_ffi;
     private FfiVec3[] ship_positions_from_ffi;
     private FfiVec3[] ship_velocities_from_ffi;
@@ -136,24 +109,68 @@ public class SimulationManager : MonoBehaviour
     public double furthest_predict_time_by_sim_time = 0.0;
     public double prolong_day_count = 30.0;
 
-    // 實際的未來長度->prolong_day_count 決定
-    // 實際的過去長度->根據未來長度 dt長度 還有多項式的最大段數限制間接決定
-    // 渲染的未來 過去長度->在orbitmanager手動調整
+    [Tooltip("Time scale")]
+    [Range(0f, 100000f)]
+    private float timeScale = 1.0f;
+    private float pastTrailLength = 10000000f;
+    private float futureTrailLength = 10000000f;
+
+    public static GameObject GetObjectById(long id)
+    {
+        if (Instance?.objMap?.ContainsKey(id) == true)
+        {
+            return Instance.objMap[id];
+        }
+        return null;
+    }
+    public static long GetIdByObject(GameObject obj)
+    {
+        foreach (var kvp in Instance.objMap)
+        {
+            if (kvp.Value == obj)
+            {
+                return kvp.Key;
+            }
+        }
+        return -1;
+    }
+    public static float TimeScale
+    {
+        get => Instance?.timeScale ?? 1.0f;
+        set
+        {
+            if (Instance != null)
+            {
+                Instance.timeScale = value;
+            }
+        }
+    }
+    public static float PastTrailLength => Instance?.pastTrailLength ?? 10000000f;
+    public static float FutureTrailLength => Instance?.futureTrailLength ?? 10000000f;
 
     #endregion
 
+    #region unity
+    void Awake()
+    {
+        if (Instance == null)
+        {
+            Instance = this;
+            data = simulationData;
+            settings = simulationSettings;
+        }
+        else
+        {
+            Destroy(gameObject);
+        }
+        init_manager();
+        create_sim();
+        init_components();
+    }
 
     void Start()
     {
-        if (data == null)
-        {
-            Debug.LogError("SimulationData is not assigned! Please create a data asset and assign it in the Inspector.");
-            return;
-        }
-        InitializeSimulation();
 
-        // NEW: Initialize wrapper system
-        this.InitializeWrapperSystem();
     }
 
     void FixedUpdate()
@@ -181,26 +198,27 @@ public class SimulationManager : MonoBehaviour
             (ulong)ship_positions_from_ffi.Length
         );
 
-        // 3. Update GameObject positions
-        UpdateCelestialBodyGameObjects();
-        UpdateShipGameObjects(ships_count);
+
 
         // 4. Prolong trajectory for future simulation
-        furthest_predict_time_by_sim_time = current_gametime_by_sim_time + prolong_day_count * dt_by_sim_time;
+        furthest_predict_time_by_sim_time = current_gametime_by_sim_time + prolong_day_count * settings.dt_by_sim_time;
         simulation_prolong_all_trajectory(simulationPtr, furthest_predict_time_by_sim_time);
+
+        // 5. Update all components with current data
+        UpdateComponents();
+
     }
 
     void LateUpdate()
     {
-        // Update wrapper services after all GameObjects have moved
-        // This ensures icons and orbits use the most up-to-date positions
-        this.UpdateWrapperServices();
+
     }
+
 
     void OnDestroy()
     {
-        // NEW: Cleanup wrapper system
-        this.CleanupWrapperSystem();
+        // Placeholder for wrapper system cleanup
+        // CleanupWrapperSystem();
 
         CleanupSimulation();
     }
@@ -209,21 +227,87 @@ public class SimulationManager : MonoBehaviour
     {
         CleanupSimulation();
     }
+    #endregion
 
-    private void InitializeSimulation()
+    void init_manager()
     {
-        var initialBodies = data.bodies.Select(b =>
+        // Initialize FFI arrays
+        positions_from_ffi = new FfiVec3[data.bodies.Count + data.ships.Count];
+        ship_positions_from_ffi = new FfiVec3[data.ships.Count];
+        ship_velocities_from_ffi = new FfiVec3[data.ships.Count];
+        ship_ids_from_ffi = new ulong[data.ships.Count];
+        // Get planet generator component if not assigned
+
+        if (planetGenerator == null)
         {
-            double vel_x = b.initialVelocity_au_per_day.x / SIM_TIME_UNITS_PER_DAY;
-            double vel_y = b.initialVelocity_au_per_day.y / SIM_TIME_UNITS_PER_DAY;
-            double vel_z = b.initialVelocity_au_per_day.z / SIM_TIME_UNITS_PER_DAY;
+            planetGenerator = GetComponent<PlanetGenerator>();
+        }
+
+        int bodyIndex = 0;
+        foreach (var bodyData in data.bodies)
+        {
+            long bodyId = bodyData.id;
+            if (!objMap.ContainsKey(bodyId))
+            {
+                GameObject bodyObject;
+                if (planetGenerator != null)
+                {
+                    bodyObject = planetGenerator.CreatePlanet(bodyData, bodyIndex, settings.worldScale, settings.visualRadiusScale);
+                }
+                else
+                {
+                    // Fallback to primitive if no generator is set
+                    Debug.LogWarning("No PlanetGenerator set, using primitive sphere for body.");
+                    bodyObject = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    var renderer = bodyObject.GetComponent<Renderer>();
+                    if (renderer != null)
+                    {
+                        renderer.material.color = bodyData.color;
+                    }
+                }
+                bodyObject.AddComponent<Motion>();
+                bodyObject.AddComponent<Icon>();
+                bodyObject.AddComponent<Orbit>();
+                bodyObject.transform.SetParent(this.transform);
+                bodyObject.name = $"{bodyData.name} (ID: {bodyId})";
+
+                objMap[bodyId] = bodyObject;
+            }
+            bodyIndex++;
+        }
+        foreach (var shipData in data.ships)
+        {
+            long shipId = shipData.id;
+            if (!objMap.ContainsKey(shipId))
+            {
+                // simple sphere for now, future add model support
+                GameObject shipObject = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                shipObject.AddComponent<Motion>();
+                shipObject.AddComponent<Icon>();
+                shipObject.AddComponent<Orbit>();
+                shipObject.transform.SetParent(this.transform);
+                shipObject.name = $"{shipData.name} (ID: {shipId})";
+
+                objMap[shipId] = shipObject;
+            }
+        }
+    }
+
+    void create_sim()
+    {
+        var initialBodies = data.bodies.Select(kvp =>
+        {
+            long bodyId = kvp.id;
+            double vel_x = kvp.initialVelocity_au_per_day.x / SIM_TIME_UNITS_PER_DAY;
+            double vel_y = kvp.initialVelocity_au_per_day.y / SIM_TIME_UNITS_PER_DAY;
+            double vel_z = kvp.initialVelocity_au_per_day.z / SIM_TIME_UNITS_PER_DAY;
 
             return new FfiBody
             {
-                position = new FfiVec3 { x = b.initialPosition_au.x, y = b.initialPosition_au.y, z = b.initialPosition_au.z },
+                position = new FfiVec3 { x = kvp.initialPosition_au.x, y = kvp.initialPosition_au.y, z = kvp.initialPosition_au.z },
                 velocity = new FfiVec3 { x = vel_x, y = vel_y, z = vel_z },
-                mass = b.mass_solar_masses,
-                id = (ulong)b.id,
+                mass = kvp.mass_solar_masses,
+                id = (ulong)bodyId,
             };
         }).ToArray();
 
@@ -232,8 +316,8 @@ public class SimulationManager : MonoBehaviour
         simulationPtr = simulation_create(
             initialBodies,
             bodyCount,
-            dt_by_sim_time,
-            minDistanceAuSquared
+            settings.dt_by_sim_time,
+            settings.minDistanceAuSquared
         );
 
         if (simulationPtr == IntPtr.Zero)
@@ -242,21 +326,23 @@ public class SimulationManager : MonoBehaviour
             return;
         }
 
-        Debug.Log($"Rust simulation created. Pointer: {simulationPtr}, Bodies: {bodyCount}, dt (sim units): {dt_by_sim_time:G4}");
+        Debug.Log($"Rust simulation created. Pointer: {simulationPtr}, Bodies: {bodyCount}, dt (sim units): {settings.dt_by_sim_time:G4}");
 
         // --- 2. Add ships to the simulation ---
-        var initialShips = data.ships.Select(s =>
+        var initialShips = data.ships.Select(kvp =>
         {
-            double vel_x = s.initialVelocity_au_per_day.x / SIM_TIME_UNITS_PER_DAY;
-            double vel_y = s.initialVelocity_au_per_day.y / SIM_TIME_UNITS_PER_DAY;
-            double vel_z = s.initialVelocity_au_per_day.z / SIM_TIME_UNITS_PER_DAY;
+
+            long shipId = kvp.id;
+            double vel_x = kvp.initialVelocity_au_per_day.x / SIM_TIME_UNITS_PER_DAY;
+            double vel_y = kvp.initialVelocity_au_per_day.y / SIM_TIME_UNITS_PER_DAY;
+            double vel_z = kvp.initialVelocity_au_per_day.z / SIM_TIME_UNITS_PER_DAY;
 
             return new FfiBody
             {
-                position = new FfiVec3 { x = s.initialPosition_au.x, y = s.initialPosition_au.y, z = s.initialPosition_au.z },
+                position = new FfiVec3 { x = kvp.initialPosition_au.x, y = kvp.initialPosition_au.y, z = kvp.initialPosition_au.z },
                 velocity = new FfiVec3 { x = vel_x, y = vel_y, z = vel_z },
-                mass = s.mass_solar_masses,
-                id = (ulong)s.id,
+                mass = kvp.mass_solar_masses,
+                id = (ulong)shipId,
             };
         }).ToArray();
 
@@ -275,144 +361,35 @@ public class SimulationManager : MonoBehaviour
         }
 
         // --- 3. Initial Trajectory Calculation ---
-        simulation_prolong_all_trajectory(simulationPtr, prolong_day_count * dt_by_sim_time);
-        // --- 4. Enhanced Unity Visualization for Celestial Bodies ---
-        bodyGameObjects = new List<GameObject>((int)bodyCount);
-        positions_from_ffi = new FfiVec3[bodyCount];
-
-        // Get planet generator component if not assigned
-        if (planetGenerator == null)
-        {
-            planetGenerator = GetComponent<PlanetGenerator>();
-        }
-
-        for (int i = 0; i < data.bodies.Count; i++)
-        {
-            var bodyData = data.bodies[i];
-            GameObject bodyObject;
-
-            Vector3 initialPos_world = new Vector3(
-                (float)(bodyData.initialPosition_au.x * worldScale),
-                (float)(bodyData.initialPosition_au.y * worldScale),
-                (float)(bodyData.initialPosition_au.z * worldScale)
-            );
-
-            // Use planet generator if available, otherwise create basic sphere
-            if (planetGenerator != null)
-            {
-                // Create planet with textures and effects
-                bodyObject = planetGenerator.CreatePlanet(bodyData, i, worldScale, visualRadiusScale);
-
-                // Set position (generator only handles scale)
-                bodyObject.transform.position = initialPos_world;
-                bodyObject.transform.SetParent(this.transform);
-            }
-            else
-            {
-                // Fallback to original method
-                if (data.bodyPrefab != null)
-                {
-                    bodyObject = Instantiate(data.bodyPrefab, initialPos_world, Quaternion.identity, this.transform);
-                }
-                else
-                {
-                    bodyObject = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                    bodyObject.transform.position = initialPos_world;
-                    bodyObject.transform.SetParent(this.transform);
-                }
-
-                bodyObject.name = $"{bodyData.name} (ID: {bodyData.id})";
-
-                float radiusInWorldUnits = (float)(bodyData.radius_km / KM_PER_AU) * worldScale;
-                float visualRadius = radiusInWorldUnits * visualRadiusScale;
-                float visualDiameter = visualRadius * 2.0f;
-                bodyObject.transform.localScale = new Vector3(visualDiameter, visualDiameter, visualDiameter);
-
-                var renderer = bodyObject.GetComponent<Renderer>();
-                if (renderer != null)
-                {
-                    renderer.material.color = bodyData.color;
-                }
-            }
-
-            bodyGameObjects.Add(bodyObject);
-        }
-
-        // --- 5. Ship visualization (simple spheres, no planet generator) ---
-        shipGameObjects = new List<GameObject>(data.ships.Count);
-        ship_positions_from_ffi = new FfiVec3[data.ships.Count];
-        ship_velocities_from_ffi = new FfiVec3[data.ships.Count];
-        ship_ids_from_ffi = new ulong[data.ships.Count];
-
-        foreach (var shipData in data.ships)
-        {
-            GameObject shipObject;
-            Vector3 initialPos_world = new Vector3(
-                (float)(shipData.initialPosition_au.x * worldScale),
-                (float)(shipData.initialPosition_au.y * worldScale),
-                (float)(shipData.initialPosition_au.z * worldScale)
-            );
-
-            // Ships always use simple spheres (no textures/effects needed)
-            if (data.bodyPrefab != null)
-            {
-                shipObject = Instantiate(data.bodyPrefab, initialPos_world, Quaternion.identity, this.transform);
-            }
-            else
-            {
-                shipObject = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                shipObject.transform.position = initialPos_world;
-                shipObject.transform.SetParent(this.transform);
-            }
-
-            shipObject.name = $"{shipData.name} (Ship ID: {shipData.id})";
-
-            float radiusInWorldUnits = (float)(shipData.radius_km / KM_PER_AU) * worldScale;
-            float visualRadius = radiusInWorldUnits * visualRadiusScale;
-            float visualDiameter = visualRadius * 2.0f;
-            shipObject.transform.localScale = new Vector3(visualDiameter, visualDiameter, visualDiameter);
-
-            // Simple color material for ships
-            var renderer = shipObject.GetComponent<Renderer>();
-            if (renderer != null)
-            {
-                renderer.material.color = shipData.color;
-            }
-
-            shipGameObjects.Add(shipObject);
-        }
+        simulation_prolong_all_trajectory(simulationPtr, prolong_day_count * settings.dt_by_sim_time);
     }
 
 
-    private void UpdateCelestialBodyGameObjects()
+    void init_components()
     {
-        for (int i = 0; i < positions_from_ffi.Length; i++)
+        foreach (var b in objMap)
         {
-            if (i < bodyGameObjects.Count)
+            var motion = b.Value.GetComponent<Motion>();
+            if (motion != null)
             {
-                var pos = positions_from_ffi[i];
-                var go = bodyGameObjects[i];
-                go.transform.position = new Vector3(
-                    (float)(pos.x * worldScale),
-                    (float)(pos.y * worldScale),
-                    (float)(pos.z * worldScale)
-                );
+                motion.init_motion(b.Key);
             }
-        }
-    }
 
-    private void UpdateShipGameObjects(ulong shipsCount)
-    {
-        // Update ship positions based on the returned data from FFI
-        for (int i = 0; i < (int)shipsCount && i < shipGameObjects.Count; i++)
-        {
-            var pos = ship_positions_from_ffi[i];
-            var go = shipGameObjects[i];
-            go.transform.position = new Vector3(
-                (float)(pos.x * worldScale),
-                (float)(pos.y * worldScale),
-                (float)(pos.z * worldScale)
-            );
+            var icon = b.Value.GetComponent<Icon>();
+            if (icon != null)
+            {
+                icon.init_icon(b.Key);
+            }
+
+            var orbit = b.Value.GetComponent<Orbit>();
+            if (orbit != null)
+            {
+                orbit.init_orbit(b.Key, current_gametime_by_sim_time, simulationPtr,
+                    b.Key < 1000 ? settings.bodyPastColor : settings.shipPastColor,
+                    b.Key < 1000 ? settings.bodyFutureColor : settings.shipFutureColor,
+                    settings.pastTrailMaterial,
+                    settings.futureTrailMaterial);
+            }
         }
     }
 
@@ -423,6 +400,76 @@ public class SimulationManager : MonoBehaviour
             simulation_destroy(simulationPtr);
             simulationPtr = IntPtr.Zero;
             Debug.Log("Rust simulation destroyed.");
+        }
+    }
+
+
+    void UpdateComponents()
+    {
+        // Convert celestial body positions from FFI data
+        Vector3d[] bodyPositions = new Vector3d[positions_from_ffi.Length];
+        for (int i = 0; i < positions_from_ffi.Length; i++)
+        {
+            bodyPositions[i] = new Vector3d(
+                positions_from_ffi[i].x,
+                positions_from_ffi[i].y,
+                positions_from_ffi[i].z
+            );
+        }
+
+        // Convert ship positions from FFI data
+        Vector3d[] shipPositions = new Vector3d[ship_positions_from_ffi.Length];
+        for (int i = 0; i < ship_positions_from_ffi.Length; i++)
+        {
+            shipPositions[i] = new Vector3d(
+                ship_positions_from_ffi[i].x,
+                ship_positions_from_ffi[i].y,
+                ship_positions_from_ffi[i].z
+            );
+        }
+
+        // Update Motion and Icon components for all objects
+        int bodyIndex = 0;
+        int shipIndex = 0;
+
+        foreach (var kvp in objMap)
+        {
+            long objectId = kvp.Key;
+            GameObject obj = kvp.Value;
+
+            var motion = obj.GetComponent<Motion>();
+            if (motion != null)
+            {
+                // Use appropriate position array based on object type
+                if (data.HasBody(objectId) && bodyIndex < bodyPositions.Length)
+                {
+                    motion.update_motion(bodyPositions[bodyIndex]);
+                    bodyIndex++;
+                }
+                else if (data.HasShip(objectId) && shipIndex < shipPositions.Length)
+                {
+                    motion.update_motion(shipPositions[shipIndex]);
+                    shipIndex++;
+                }
+            }
+
+            var icon = obj.GetComponent<Icon>();
+            if (icon != null)
+            {
+                // Icon needs camera and canvas - get from UIManager
+                Camera mainCamera = Camera.main;
+                Canvas mainCanvas = UIManager.Instance?.mainUICanvas;
+                if (mainCamera != null && mainCanvas != null)
+                {
+                    icon.UpdateIcon(mainCamera, mainCanvas);
+                }
+            }
+
+            var orbit = obj.GetComponent<Orbit>();
+            if (orbit != null)
+            {
+                orbit.update_orbit(current_gametime_by_sim_time, simulationPtr);
+            }
         }
     }
 }
