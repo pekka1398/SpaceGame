@@ -16,27 +16,33 @@ MonoBehaviour:
   visualRadiusScale: 1
   dt_by_sim_time: 0.01721420632
   minDistanceAuSquared: 0.0000000001
-  defaultWidth: 0.01
+  defaultWidth: 1
   pastTrailMaterial: {fileID: 0}
   futureTrailMaterial: {fileID: 0}
-  bodyPastColor: {r: 1, g: 0, b: 0, a: 1}
-  bodyFutureColor: {r: 0, g: 0, b: 1, a: 1}
-  shipPastColor: {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
-  shipFutureColor: {r: 0, g: 1, b: 1, a: 1}
+  bodyPastColor: {r: 1, g: 0.87106913, b: 0.88204193, a: 1}
+  bodyFutureColor: {r: 0.89622635, g: 1, b: 1, a: 1}
+  shipPastColor: {r: 1, g: 0.3238992, b: 0.829556, a: 1}
+  shipFutureColor: {r: 0, g: 0.85222197, b: 1, a: 1}
+  predictedTrajectoryColor: {r: 0.76729554, g: 0.57314533, b: 0.02171578, a: 1}
+  defaultDashLength: 1000
+  defaultGapLength: 1000
+  useDottedPredictedTrajectories: 1
+  predictedTrajectoryDashLength: 1000
+  predictedTrajectoryGapLength: 1000
   samplingInterval: 0.001
   maxPointsPerSegment: 1000
   defaultSize: 24
-  defaultAlpha: 0.7
+  defaultAlpha: 0.1
   defaultBodySprite: {fileID: 0}
   defaultShipSprite: {fileID: 0}
   screenEdgeBuffer: 50
   fadeSpeed: 3
   enableIconSelection: 1
-  defaultBodyDistance: 10
-  defaultShipDistance: 5
-  minDistance: 1
+  defaultBodyDistance: 1
+  defaultShipDistance: 1
+  minDistance: 0.2
   transitionDuration: 1.5
   mouseSensitivity: 2
-  zoomSensitivity: 1
+  zoomSensitivity: 10
   minPhiAngle: -80
   maxPhiAngle: 80

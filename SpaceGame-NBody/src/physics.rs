@@ -107,7 +107,7 @@ impl PiecewiseTrajectoryForSingleBody {
 // this is the joint trajectory, it is used to store the trajectory of all bodies
 // t_earliest and t_latest are the earliest and latest time of the joint trajectory, any query time should be within this range
 // call get_positions_at_time to query the position of all bodies at a given time
-struct JointTrajectoryForSingleBody {
+pub struct JointTrajectoryForSingleBody {
     pub trajectory: Vec<PiecewiseTrajectoryForSingleBody>,
     pub t_earliest: f64,
     pub t_latest: f64,
@@ -145,6 +145,18 @@ impl JointTrajectoryForSingleBody {
 
     pub fn is_empty(&self) -> bool {
         self.trajectory.is_empty()
+    }
+
+    pub fn truncate_after_time(&mut self, time: f64) {
+        // Remove all trajectory segments that start after the specified time
+        self.trajectory.retain(|segment| segment.t_start <= time);
+        
+        // If we have segments, update t_latest to the last segment's end time
+        if let Some(last_segment) = self.trajectory.last() {
+            self.t_latest = last_segment.t_end.min(time);
+        } else {
+            self.t_latest = time;
+        }
     }
 }
 
@@ -509,6 +521,116 @@ impl Simulation {
         }
         
         results
+    }
+
+    // Apply delta-V to a specific ship at a given time and regenerate trajectory
+    pub fn apply_ship_delta_v_at_time(&mut self, ship_id: u64, application_time: f64, delta_v: DVec3, target_time: f64) -> bool {
+        // Find ship index
+        let ship_index = match self.ships.iter().position(|s| s.id == ship_id) {
+            Some(index) => index,
+            None => return false,
+        };
+
+        // Get position and velocity at application time
+        let (position, mut velocity) = match self.ships_trajectories[ship_index].get_position_and_velocity_at_time(application_time) {
+            Some((pos, vel)) => (pos, vel),
+            None => return false, // Time not available in trajectory
+        };
+
+        // Apply delta-V
+        velocity += delta_v;
+
+        // Truncate trajectory after application time
+        self.ships_trajectories[ship_index].truncate_after_time(application_time);
+
+        // Reset ship state to application point with new velocity
+        self.ships[ship_index].position_by_au = position;
+        self.ships[ship_index].velocity_by_au_per_sim_time = velocity;
+        self.ships[ship_index].current_time = application_time;
+
+        // Regenerate trajectory from application time to target time
+        let mut iteration_count = 0;
+        const MAX_ITERATIONS: u32 = 100000;
+        
+        while self.ships[ship_index].current_time < target_time && iteration_count < MAX_ITERATIONS {
+            self.advance_ship(ship_index);
+            iteration_count += 1;
+        }
+
+        if iteration_count >= MAX_ITERATIONS {
+            eprintln!("Warning: Maximum iterations reached in apply_ship_delta_v_at_time");
+        }
+
+        true
+    }
+
+    // Get predicted trajectory after applying delta-V without modifying the actual ship
+    pub fn get_predicted_ship_trajectory_with_delta_v(&self, ship_id: u64, application_time: f64, delta_v: DVec3, target_time: f64) -> Option<JointTrajectoryForSingleBody> {
+        // Find ship index
+        let ship_index = self.ships.iter().position(|s| s.id == ship_id)?;
+
+        // Get position and velocity at application time
+        let (position, mut velocity) = self.ships_trajectories[ship_index].get_position_and_velocity_at_time(application_time)?;
+
+        // Apply delta-V to velocity
+        velocity += delta_v;
+
+        // Create temporary ship state for prediction
+        let mut temp_ship = Ship {
+            position_by_au: position,
+            velocity_by_au_per_sim_time: velocity,
+            mass_by_solar_mass: self.ships[ship_index].mass_by_solar_mass,
+            id: ship_id,
+            current_time: application_time,
+        };
+
+        // Create temporary trajectory for prediction
+        let mut predicted_trajectory = JointTrajectoryForSingleBody::new();
+
+        // Simulate forward to generate predicted trajectory
+        let mut iteration_count = 0;
+        const MAX_ITERATIONS: u32 = 100000;
+        
+        while temp_ship.current_time < target_time && iteration_count < MAX_ITERATIONS {
+            let ship_prev_state = temp_ship;
+            
+            // Calculate gravitational acceleration on ship from all celestial bodies
+            let mut ship_acceleration = DVec3::ZERO;
+            
+            // Use current celestial body positions (approximation for prediction)
+            for body in &self.current_snapshot.bodies {
+                let vector_au = body.position_by_au - temp_ship.position_by_au;
+                let dist_au_sq = vector_au.length_squared().max(self.min_distance_au_sq);
+                
+                let force_magnitude = G * body.mass_by_solar_mass / dist_au_sq;
+                let force_direction = vector_au.normalize();
+                
+                ship_acceleration += force_direction * force_magnitude;
+            }
+            
+            // Update ship velocity and position
+            temp_ship.velocity_by_au_per_sim_time += ship_acceleration * self.ship_dt_by_sim_time;
+            temp_ship.position_by_au += temp_ship.velocity_by_au_per_sim_time * self.ship_dt_by_sim_time;
+            temp_ship.current_time += self.ship_dt_by_sim_time;
+            
+            // Create trajectory segment
+            predicted_trajectory.create_and_push_trajectory(
+                ship_prev_state.position_by_au,
+                ship_prev_state.velocity_by_au_per_sim_time,
+                ship_prev_state.current_time,
+                temp_ship.position_by_au,
+                temp_ship.velocity_by_au_per_sim_time,
+                temp_ship.current_time,
+            );
+            
+            iteration_count += 1;
+        }
+
+        if iteration_count >= MAX_ITERATIONS {
+            eprintln!("Warning: Maximum iterations reached in get_predicted_ship_trajectory_with_delta_v");
+        }
+
+        Some(predicted_trajectory)
     }
 
     // forget the oldest trajectory if it is too old, prevent the trajectory from growing too long

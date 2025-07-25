@@ -26,7 +26,7 @@ RenderSettings:
   m_AmbientIntensity: 1
   m_AmbientMode: 0
   m_SubtractiveShadowColor: {r: 0.42, g: 0.478, b: 0.627, a: 1}
-  m_SkyboxMaterial: {fileID: 10304, guid: 0000000000000000f000000000000000, type: 0}
+  m_SkyboxMaterial: {fileID: 2100000, guid: 00c69cf8d0c12a643bfca31beb8be4e1, type: 2}
   m_HaloStrength: 0.5
   m_FlareStrength: 1
   m_FlareFadeSpeed: 3
@@ -179,7 +179,7 @@ Camera:
     width: 1
     height: 1
   near clip plane: 0.1
-  far clip plane: 100
+  far clip plane: 1000
   field of view: 64
   orthographic: 0
   orthographic size: 5
@@ -269,13 +269,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 09cbc7840dd1bd74fab26c61e6c02a92, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  defaultDistance: 0.3
-  minDistance: 0.2
-  mouseSensitivity: 2
-  zoomSensitivity: 10
-  camera_current_surrounding_body_id: 0
-  camera_current_surrounding_ship_id: -1
-  current_target_type: 0
+  target_id: 0
 --- !u!1 &410087039
 GameObject:
   m_ObjectHideFlags: 0
@@ -438,15 +432,18 @@ MonoBehaviour:
   m_GameObject: {fileID: 511673270}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 711283b8e24dbcf43bb5af09bf81c19e, type: 3}
+  m_Script: {fileID: 11500000, guid: 70c3f532ea6539245b422bc64184a0d5, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   timeControlUI: {fileID: 0}
+  maneuverPlannerUI: {fileID: 0}
   hudParent: {fileID: 0}
   mainUICanvas: {fileID: 0}
   iconToggleKey: 109
   minimapToggleKey: 110
+  maneuverPlannerToggleKey: 118
   iconOverlayVisible: 1
+  maneuverPlannerVisible: 0
   selectedBodyId: -1
   selectedShipId: -1
   showDebugInfo: 0
@@ -460,7 +457,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1571032062}
   - component: {fileID: 1571032061}
-  - component: {fileID: 1571032064}
+  - component: {fileID: 1571032063}
   m_Layer: 0
   m_Name: GameObject
   m_TagString: Untagged
@@ -480,37 +477,13 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 396ca70f343fcb34285395e8f45921f6, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  data: {fileID: 11400000, guid: 91757992d3bdae8468ada247d9c3d629, type: 2}
+  simulationData: {fileID: 11400000, guid: e4604fa546caeb24ba02e40cb649716c, type: 2}
+  simulationSettings: {fileID: 11400000, guid: 99b1e68b8125fc44eb1c74854c525648, type: 2}
   planetGenerator: {fileID: 0}
-  worldScale: 10
-  visualRadiusScale: 1
-  timeScale: 1
-  dt_by_sim_time: 0.01721420632
-  minDistanceAuSquared: 0.0000000001
-  trailConfig:
-    defaultPastLength: 10000000
-    defaultFutureLength: 10000000
-    defaultWidth: 0.01
-    pastTrailMaterial: {fileID: 0}
-    futureTrailMaterial: {fileID: 0}
-    bodyPastColor: {r: 1, g: 0, b: 0, a: 1}
-    bodyFutureColor: {r: 0, g: 0, b: 1, a: 1}
-    shipPastColor: {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
-    shipFutureColor: {r: 0, g: 1, b: 1, a: 1}
-    samplingInterval: 0.001
-    maxPointsPerSegment: 1000
-  iconConfig:
-    defaultSize: 24
-    defaultAlpha: 0.7
-    defaultBodySprite: {fileID: 0}
-    defaultShipSprite: {fileID: 0}
-    screenEdgeBuffer: 50
-    fadeSpeed: 3
-    enableIconSelection: 1
   current_gametime_by_sim_time: 0
   current_gametime_by_second: 0
   furthest_predict_time_by_sim_time: 0
-  prolong_day_count: 30
+  prolong_day_count: 100
 --- !u!4 &1571032062
 Transform:
   m_ObjectHideFlags: 0
@@ -526,7 +499,7 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &1571032064
+--- !u!114 &1571032063
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -538,7 +511,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8234feafc21998a4e9f8ce4cee24bc8b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  settings: {fileID: 11400000, guid: bd9c4ed55e188824b8a71b5b1b505ca3, type: 2}
+  settings: {fileID: 11400000, guid: 1c09659405c629a4db091984da0f1f33, type: 2}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

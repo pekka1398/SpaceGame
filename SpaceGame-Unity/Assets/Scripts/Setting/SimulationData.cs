@@ -98,7 +98,7 @@ public class SimulationData : ScriptableObject
 public class BodyData
 {
     public string name = "New Body";
-        public long id;
+    public long id;
     public double mass_solar_masses = 1.0;
     public double radius_km = 696340;
     public Color color = Color.white;
@@ -124,11 +124,97 @@ public struct Vector3d
     public double y;
     public double z;
 
+    public static Vector3d zero = new Vector3d(0, 0, 0);
+
     public Vector3d(double x, double y, double z)
     {
         this.x = x;
         this.y = y;
         this.z = z;
+    }
+
+    // Properties
+    public double magnitude
+    {
+        get { return System.Math.Sqrt(x * x + y * y + z * z); }
+    }
+
+    public Vector3d normalized
+    {
+        get
+        {
+            double mag = magnitude;
+            if (mag > 0)
+                return new Vector3d(x / mag, y / mag, z / mag);
+            else
+                return zero;
+        }
+    }
+
+    // Operators
+    public static Vector3d operator +(Vector3d a, Vector3d b)
+    {
+        return new Vector3d(a.x + b.x, a.y + b.y, a.z + b.z);
+    }
+
+    public static Vector3d operator -(Vector3d a, Vector3d b)
+    {
+        return new Vector3d(a.x - b.x, a.y - b.y, a.z - b.z);
+    }
+
+    public static Vector3d operator *(Vector3d a, double scalar)
+    {
+        return new Vector3d(a.x * scalar, a.y * scalar, a.z * scalar);
+    }
+
+    public static Vector3d operator *(double scalar, Vector3d a)
+    {
+        return new Vector3d(a.x * scalar, a.y * scalar, a.z * scalar);
+    }
+
+    public static Vector3d operator /(Vector3d a, double scalar)
+    {
+        return new Vector3d(a.x / scalar, a.y / scalar, a.z / scalar);
+    }
+
+    public static bool operator ==(Vector3d a, Vector3d b)
+    {
+        const double epsilon = 1e-15;
+        return System.Math.Abs(a.x - b.x) < epsilon && 
+               System.Math.Abs(a.y - b.y) < epsilon && 
+               System.Math.Abs(a.z - b.z) < epsilon;
+    }
+
+    public static bool operator !=(Vector3d a, Vector3d b)
+    {
+        return !(a == b);
+    }
+
+    // Static methods
+    public static Vector3d Cross(Vector3d a, Vector3d b)
+    {
+        return new Vector3d(
+            a.y * b.z - a.z * b.y,
+            a.z * b.x - a.x * b.z,
+            a.x * b.y - a.y * b.x
+        );
+    }
+
+    public static double Dot(Vector3d a, Vector3d b)
+    {
+        return a.x * b.x + a.y * b.y + a.z * b.z;
+    }
+
+    public override bool Equals(object obj)
+    {
+        if (obj is Vector3d)
+            return this == (Vector3d)obj;
+        return false;
+    }
+
+    public override int GetHashCode()
+    {
+        return x.GetHashCode() ^ y.GetHashCode() ^ z.GetHashCode();
     }
 
     public override string ToString()

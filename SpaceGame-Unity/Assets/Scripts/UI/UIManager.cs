@@ -14,6 +14,9 @@ public class UIManager : MonoBehaviour
     [Tooltip("Reference to the time control UI component")]
     public TimeControlUI timeControlUI;
 
+    [Tooltip("Reference to the maneuver planner UI component")]
+    public ManeuverPlannerUI maneuverPlannerUI;
+
     [Header("UI Containers")]
     [Tooltip("Parent transform for HUD elements")]
     public Transform hudParent;
@@ -28,9 +31,15 @@ public class UIManager : MonoBehaviour
     [Tooltip("Key to toggle future minimap (reserved for future use)")]
     public KeyCode minimapToggleKey = KeyCode.N;
 
+    [Tooltip("Key to toggle maneuver planner UI")]
+    public KeyCode maneuverPlannerToggleKey = KeyCode.V;
+
     [Header("UI State")]
     [Tooltip("Current visibility state of icon overlay")]
     [SerializeField] private bool iconOverlayVisible = true;
+
+    [Tooltip("Current visibility state of maneuver planner")]
+    [SerializeField] private bool maneuverPlannerVisible = false;
 
     [Header("Selection State")]
     [Tooltip("Currently selected celestial body ID (-1 if none)")]
@@ -114,6 +123,16 @@ public class UIManager : MonoBehaviour
             if (timeControlUI == null)
             {
                 CreateTimeControlUI();
+            }
+        }
+
+        // Find or create maneuver planner UI component
+        if (maneuverPlannerUI == null && hudParent != null)
+        {
+            maneuverPlannerUI = GetComponentInChildren<ManeuverPlannerUI>();
+            if (maneuverPlannerUI == null)
+            {
+                CreateManeuverPlannerUI();
             }
         }
     }
@@ -270,6 +289,271 @@ public class UIManager : MonoBehaviour
 
         Debug.Log("Time Control UI created automatically");
     }
+
+    void CreateManeuverPlannerUI()
+    {
+        // Create maneuver planner panel container
+        GameObject maneuverPlannerGO = new GameObject("Maneuver Planner Panel");
+        maneuverPlannerGO.transform.SetParent(hudParent, false);
+
+        // Setup as a panel positioned at top-right
+        RectTransform panelRect = maneuverPlannerGO.AddComponent<RectTransform>();
+        panelRect.anchorMin = new Vector2(1, 1);
+        panelRect.anchorMax = new Vector2(1, 1);
+        panelRect.pivot = new Vector2(1, 1);
+        panelRect.anchoredPosition = new Vector2(-20, -20);
+        panelRect.sizeDelta = new Vector2(400, 500);
+
+        // Add background panel
+        Image panelBg = maneuverPlannerGO.AddComponent<Image>();
+        panelBg.color = new Color(0, 0, 0, 0.7f);
+
+        // Create ship selection dropdown
+        CreateDropdown(maneuverPlannerGO, "Ship Selection", new Vector2(0, 0.85f), new Vector2(1, 1f), out Dropdown shipDropdown);
+
+        // Create maneuver time controls (absolute time)
+        CreateSliderWithText(maneuverPlannerGO, "Maneuver Time", new Vector2(0, 0.7f), new Vector2(1, 0.8f), 0f, 100f, 1f, out Slider timeSlider, out Text timeText);
+
+        // Create Delta-V Prograde controls
+        CreateSliderWithText(maneuverPlannerGO, "Prograde", new Vector2(0, 0.55f), new Vector2(1, 0.65f), -0.1f, 0.1f, 0f, out Slider deltaVXSlider, out Text deltaVXText);
+
+        // Create Delta-V Normal controls  
+        CreateSliderWithText(maneuverPlannerGO, "Normal", new Vector2(0, 0.4f), new Vector2(1, 0.5f), -0.1f, 0.1f, 0f, out Slider deltaVYSlider, out Text deltaVYText);
+
+        // Create Delta-V Radial controls
+        CreateSliderWithText(maneuverPlannerGO, "Radial", new Vector2(0, 0.25f), new Vector2(1, 0.35f), -0.1f, 0.1f, 0f, out Slider deltaVZSlider, out Text deltaVZText);
+
+        // Create total Delta-V text
+        Text totalDeltaVText = CreateTextElement(maneuverPlannerGO, "Total ΔV: 0.0000 AU/day", new Vector2(0, 0.15f), new Vector2(1, 0.2f), 20);
+
+        // Create preview status text
+        Text previewStatusText = CreateTextElement(maneuverPlannerGO, "Preview: Ready", new Vector2(0, 0.08f), new Vector2(1, 0.13f), 20);
+
+        // Create buttons
+        CreateButton(maneuverPlannerGO, "Execute Maneuver", new Vector2(0, 0.01f), new Vector2(0.45f, 0.06f), out Button executeButton);
+        CreateButton(maneuverPlannerGO, "Clear", new Vector2(0.55f, 0.01f), new Vector2(1f, 0.06f), out Button clearButton);
+
+        // Setup ManeuverPlannerUI component and assign references
+        maneuverPlannerUI = maneuverPlannerGO.AddComponent<ManeuverPlannerUI>();
+        maneuverPlannerUI.shipSelectionDropdown = shipDropdown;
+        maneuverPlannerUI.maneuverTimeSlider = timeSlider;
+        maneuverPlannerUI.maneuverTimeText = timeText;
+        maneuverPlannerUI.deltaVXSlider = deltaVXSlider;
+        maneuverPlannerUI.deltaVXText = deltaVXText;
+        maneuverPlannerUI.deltaVYSlider = deltaVYSlider;
+        maneuverPlannerUI.deltaVYText = deltaVYText;
+        maneuverPlannerUI.deltaVZSlider = deltaVZSlider;
+        maneuverPlannerUI.deltaVZText = deltaVZText;
+        maneuverPlannerUI.executeManeuverButton = executeButton;
+        maneuverPlannerUI.clearManeuverButton = clearButton;
+        maneuverPlannerUI.totalDeltaVText = totalDeltaVText;
+        maneuverPlannerUI.previewStatusText = previewStatusText;
+
+        // Start hidden
+        maneuverPlannerGO.SetActive(maneuverPlannerVisible);
+
+        Debug.Log("Maneuver Planner UI created automatically");
+    }
+
+    // Helper methods for creating UI elements
+    void CreateDropdown(GameObject parent, string labelText, Vector2 anchorMin, Vector2 anchorMax, out Dropdown dropdown)
+    {
+        // Create container
+        GameObject container = new GameObject($"{labelText} Container");
+        container.transform.SetParent(parent.transform, false);
+        RectTransform containerRect = container.AddComponent<RectTransform>();
+        containerRect.anchorMin = anchorMin;
+        containerRect.anchorMax = anchorMax;
+        containerRect.offsetMin = new Vector2(10, 5);
+        containerRect.offsetMax = new Vector2(-10, -5);
+
+        // Create label
+        CreateTextElement(container, labelText, new Vector2(0, 0.5f), new Vector2(0.3f, 1f), 16);
+
+        // Create dropdown
+        GameObject dropdownGO = new GameObject("Dropdown");
+        dropdownGO.transform.SetParent(container.transform, false);
+        RectTransform dropdownRect = dropdownGO.AddComponent<RectTransform>();
+        dropdownRect.anchorMin = new Vector2(0.35f, 0);
+        dropdownRect.anchorMax = new Vector2(1, 1);
+        dropdownRect.offsetMin = Vector2.zero;
+        dropdownRect.offsetMax = Vector2.zero;
+
+        dropdown = dropdownGO.AddComponent<Dropdown>();
+
+        // Basic dropdown styling
+        Image dropdownBg = dropdownGO.AddComponent<Image>();
+        dropdownBg.color = new Color(0.2f, 0.2f, 0.2f, 1f);
+        dropdown.targetGraphic = dropdownBg;
+
+        // Create dropdown label
+        GameObject labelGO = new GameObject("Label");
+        labelGO.transform.SetParent(dropdownGO.transform, false);
+        RectTransform labelRect = labelGO.AddComponent<RectTransform>();
+        labelRect.anchorMin = Vector2.zero;
+        labelRect.anchorMax = Vector2.one;
+        labelRect.offsetMin = new Vector2(10, 2);
+        labelRect.offsetMax = new Vector2(-25, -2);
+
+        Text labelComp = labelGO.AddComponent<Text>();
+        labelComp.text = "Select Ship";
+        labelComp.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        labelComp.fontSize = 16;
+        labelComp.color = Color.white;
+        dropdown.captionText = labelComp;
+
+        // Create template (simplified)
+        GameObject template = new GameObject("Template");
+        template.transform.SetParent(dropdownGO.transform, false);
+        template.SetActive(false);
+        RectTransform templateRect = template.AddComponent<RectTransform>();
+        templateRect.anchorMin = new Vector2(0, 0);
+        templateRect.anchorMax = new Vector2(1, 0);
+        templateRect.pivot = new Vector2(0.5f, 1);
+        templateRect.anchoredPosition = new Vector2(0, 2);
+        templateRect.sizeDelta = new Vector2(0, 150);
+
+        Image templateBg = template.AddComponent<Image>();
+        templateBg.color = new Color(0.1f, 0.1f, 0.1f, 0.9f);
+        dropdown.template = templateRect;
+    }
+
+    void CreateSliderWithText(GameObject parent, string labelText, Vector2 anchorMin, Vector2 anchorMax,
+                             float minValue, float maxValue, float defaultValue, out Slider slider, out Text valueText)
+    {
+        // Create container
+        GameObject container = new GameObject($"{labelText} Container");
+        container.transform.SetParent(parent.transform, false);
+        RectTransform containerRect = container.AddComponent<RectTransform>();
+        containerRect.anchorMin = anchorMin;
+        containerRect.anchorMax = anchorMax;
+        containerRect.offsetMin = new Vector2(10, 5);
+        containerRect.offsetMax = new Vector2(-10, -5);
+
+        // Create label
+        CreateTextElement(container, labelText, new Vector2(0, 0), new Vector2(0.3f, 1f), 20);
+
+        // Create slider
+        GameObject sliderGO = new GameObject("Slider");
+        sliderGO.transform.SetParent(container.transform, false);
+        RectTransform sliderRect = sliderGO.AddComponent<RectTransform>();
+        sliderRect.anchorMin = new Vector2(0.35f, 0.2f);
+        sliderRect.anchorMax = new Vector2(0.75f, 0.8f);
+        sliderRect.offsetMin = Vector2.zero;
+        sliderRect.offsetMax = Vector2.zero;
+
+        slider = sliderGO.AddComponent<Slider>();
+        slider.minValue = minValue;
+        slider.maxValue = maxValue;
+        slider.value = defaultValue;
+
+        // Create slider background
+        GameObject sliderBg = new GameObject("Background");
+        sliderBg.transform.SetParent(sliderGO.transform, false);
+        RectTransform sliderBgRect = sliderBg.AddComponent<RectTransform>();
+        sliderBgRect.anchorMin = Vector2.zero;
+        sliderBgRect.anchorMax = Vector2.one;
+        sliderBgRect.offsetMin = Vector2.zero;
+        sliderBgRect.offsetMax = Vector2.zero;
+        Image sliderBgImage = sliderBg.AddComponent<Image>();
+        sliderBgImage.color = new Color(0.2f, 0.2f, 0.2f, 1f);
+
+        // Create fill
+        GameObject fillArea = new GameObject("Fill Area");
+        fillArea.transform.SetParent(sliderGO.transform, false);
+        RectTransform fillAreaRect = fillArea.AddComponent<RectTransform>();
+        fillAreaRect.anchorMin = Vector2.zero;
+        fillAreaRect.anchorMax = Vector2.one;
+        fillAreaRect.offsetMin = Vector2.zero;
+        fillAreaRect.offsetMax = Vector2.zero;
+
+        GameObject fill = new GameObject("Fill");
+        fill.transform.SetParent(fillArea.transform, false);
+        RectTransform fillRect = fill.AddComponent<RectTransform>();
+        fillRect.anchorMin = Vector2.zero;
+        fillRect.anchorMax = Vector2.one;
+        fillRect.offsetMin = Vector2.zero;
+        fillRect.offsetMax = Vector2.zero;
+        Image fillImage = fill.AddComponent<Image>();
+        fillImage.color = new Color(0.3f, 0.6f, 1f, 1f);
+        slider.fillRect = fillRect;
+
+        // Create handle
+        GameObject handleArea = new GameObject("Handle Slide Area");
+        handleArea.transform.SetParent(sliderGO.transform, false);
+        RectTransform handleAreaRect = handleArea.AddComponent<RectTransform>();
+        handleAreaRect.anchorMin = Vector2.zero;
+        handleAreaRect.anchorMax = Vector2.one;
+        handleAreaRect.offsetMin = new Vector2(10, 0);
+        handleAreaRect.offsetMax = new Vector2(-10, 0);
+
+        GameObject handle = new GameObject("Handle");
+        handle.transform.SetParent(handleArea.transform, false);
+        RectTransform handleRect = handle.AddComponent<RectTransform>();
+        handleRect.anchorMin = new Vector2(0.5f, 0.5f);
+        handleRect.anchorMax = new Vector2(0.5f, 0.5f);
+        handleRect.sizeDelta = new Vector2(20, 20);
+        Image handleImage = handle.AddComponent<Image>();
+        handleImage.color = Color.white;
+        slider.handleRect = handleRect;
+
+        // Create value text
+        valueText = CreateTextElement(container, $"{defaultValue:F4}", new Vector2(0.8f, 0), new Vector2(1f, 1f), 20);
+        valueText.alignment = TextAnchor.MiddleCenter;
+    }
+
+    Text CreateTextElement(GameObject parent, string text, Vector2 anchorMin, Vector2 anchorMax, int fontSize)
+    {
+        GameObject textGO = new GameObject("Text");
+        textGO.transform.SetParent(parent.transform, false);
+        RectTransform textRect = textGO.AddComponent<RectTransform>();
+        textRect.anchorMin = anchorMin;
+        textRect.anchorMax = anchorMax;
+        textRect.offsetMin = Vector2.zero;
+        textRect.offsetMax = Vector2.zero;
+
+        Text textComp = textGO.AddComponent<Text>();
+        textComp.text = text;
+        textComp.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        textComp.fontSize = fontSize;
+        textComp.color = Color.white;
+        textComp.alignment = TextAnchor.MiddleLeft;
+
+        return textComp;
+    }
+
+    void CreateButton(GameObject parent, string buttonText, Vector2 anchorMin, Vector2 anchorMax, out Button button)
+    {
+        GameObject buttonGO = new GameObject($"{buttonText} Button");
+        buttonGO.transform.SetParent(parent.transform, false);
+        RectTransform buttonRect = buttonGO.AddComponent<RectTransform>();
+        buttonRect.anchorMin = anchorMin;
+        buttonRect.anchorMax = anchorMax;
+        buttonRect.offsetMin = new Vector2(5, 2);
+        buttonRect.offsetMax = new Vector2(-5, -2);
+
+        button = buttonGO.AddComponent<Button>();
+
+        Image buttonImage = buttonGO.AddComponent<Image>();
+        buttonImage.color = new Color(0.3f, 0.3f, 0.3f, 1f);
+        button.targetGraphic = buttonImage;
+
+        // Create button text
+        GameObject buttonTextGO = new GameObject("Text");
+        buttonTextGO.transform.SetParent(buttonGO.transform, false);
+        RectTransform buttonTextRect = buttonTextGO.AddComponent<RectTransform>();
+        buttonTextRect.anchorMin = Vector2.zero;
+        buttonTextRect.anchorMax = Vector2.one;
+        buttonTextRect.offsetMin = Vector2.zero;
+        buttonTextRect.offsetMax = Vector2.zero;
+
+        Text buttonTextComp = buttonTextGO.AddComponent<Text>();
+        buttonTextComp.text = buttonText;
+        buttonTextComp.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        buttonTextComp.fontSize = 20;
+        buttonTextComp.color = Color.white;
+        buttonTextComp.alignment = TextAnchor.MiddleCenter;
+    }
     #endregion
 
     #region Input Handling
@@ -279,6 +563,12 @@ public class UIManager : MonoBehaviour
         if (Input.GetKeyDown(iconToggleKey))
         {
             ToggleIconOverlay();
+        }
+
+        // Toggle maneuver planner
+        if (Input.GetKeyDown(maneuverPlannerToggleKey))
+        {
+            ToggleManeuverPlanner();
         }
 
         // Future: Add more global UI input handling here
@@ -305,6 +595,22 @@ public class UIManager : MonoBehaviour
         UIEvents.TriggerIconOverlayToggled(iconOverlayVisible);
 
         Debug.Log($"Icon overlay toggled: {(iconOverlayVisible ? "ON" : "OFF")}");
+    }
+
+    /// <summary>
+    /// Toggle the maneuver planner UI on/off.
+    /// </summary>
+    public void ToggleManeuverPlanner()
+    {
+        maneuverPlannerVisible = !maneuverPlannerVisible;
+
+        // Show/hide the maneuver planner UI panel
+        if (maneuverPlannerUI != null && maneuverPlannerUI.gameObject != null)
+        {
+            maneuverPlannerUI.gameObject.SetActive(maneuverPlannerVisible);
+        }
+
+        Debug.Log($"Maneuver planner toggled: {(maneuverPlannerVisible ? "ON" : "OFF")}");
     }
 
     /// <summary>
@@ -366,7 +672,7 @@ public class UIManager : MonoBehaviour
                     iconCount++;
                 }
             }
-            
+
             Debug.Log($"Set icon visibility: {(visible ? "ON" : "OFF")} for {iconCount} icons");
         }
     }
@@ -375,7 +681,7 @@ public class UIManager : MonoBehaviour
     {
         // UIManager coordinates responses to body/ship selection
         // Handle both bodies and ships through the unified OnBodySelected event
-        if (SimulationManager.data.HasBody(bodyId)  )
+        if (SimulationManager.data.HasBody(bodyId))
         {
             selectedBodyId = (int)bodyId;
             selectedShipId = -1;
@@ -528,7 +834,7 @@ public class UIManager : MonoBehaviour
             int totalIcons = 0;
             int bodyIcons = 0;
             int shipIcons = 0;
-            
+
             foreach (var kvp in SimulationManager.Instance.objMap)
             {
                 var iconComponent = kvp.Value.GetComponent<Icon>();
@@ -541,7 +847,7 @@ public class UIManager : MonoBehaviour
                         shipIcons++;
                 }
             }
-            
+
             GUILayout.Label($"Total Icon Count: {totalIcons}");
             GUILayout.Label($"Body Icons: {bodyIcons}");
             GUILayout.Label($"Ship Icons: {shipIcons}");

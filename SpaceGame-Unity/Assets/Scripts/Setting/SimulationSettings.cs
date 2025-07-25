@@ -28,6 +28,24 @@ public class SimulationSettings : ScriptableObject
     public Color bodyFutureColor = Color.blue;
     public Color shipPastColor = Color.yellow;
     public Color shipFutureColor = Color.cyan;
+    public Color predictedTrajectoryColor = Color.cyan;
+
+    [Header("Dotted Line Settings")]
+    [Tooltip("Default length of each dash segment (in world units)")]
+    public float defaultDashLength = 20f;
+    
+    [Tooltip("Default length of gaps between dashes (in world units)")]
+    public float defaultGapLength = 20f;
+
+    [Header("Predicted Trajectory Settings")]
+    [Tooltip("Enable dotted lines for predicted maneuver trajectories")]
+    public bool useDottedPredictedTrajectories = true;
+    
+    [Tooltip("Length of each dash segment for predicted trajectories (in world units)")]
+    public float predictedTrajectoryDashLength = 20f;
+    
+    [Tooltip("Length of gaps between dashes for predicted trajectories (in world units)")]
+    public float predictedTrajectoryGapLength = 20f;
 
     [Header("Performance")]
     [Tooltip("Sampling interval for trail points")]

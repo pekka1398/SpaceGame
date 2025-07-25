@@ -19,12 +19,16 @@ public class Orbit : MonoBehaviour
 {
     GameObject pastTrail;
     GameObject futureTrail;
+    GameObject predictedTrail;
     Color pastColor;
     Color futureColor;
+    Color predictedColor; // Color for predicted maneuver trajectories
     Material pastMaterial;
     Material futureMaterial;
+    Material predictedMaterial;
     CustomLineRenderer pastRenderer;
     CustomLineRenderer futureRenderer;
+    CustomLineRenderer predictedRenderer;
     List<TrailPoint> pastPoints = new List<TrailPoint>();
     List<TrailPoint> futurePoints = new List<TrailPoint>();
     long Id;
@@ -42,7 +46,7 @@ public class Orbit : MonoBehaviour
 
     [DllImport(DllName)]
     private static extern ulong simulation_get_all_celestials_positions_at_time(IntPtr simPtr, double t, [Out] FfiVec3[] out_positions, ulong len);
-    
+
     [DllImport(DllName)]
     private static extern uint simulation_get_single_ship_position_and_velocity_at_time(
         IntPtr simPtr,
@@ -53,13 +57,14 @@ public class Orbit : MonoBehaviour
     );
     #endregion
 
-    public void init_orbit(long id,double currentSimTime, IntPtr simulationPtr,Color pastColor, Color futureColor,Material pastMaterial, Material futureMaterial)
-    {   
+    public void init_orbit(long id, double currentSimTime, IntPtr simulationPtr, Color pastColor, Color futureColor, Material pastMaterial, Material futureMaterial)
+    {
         this.Id = id;
         this.pastColor = pastColor;
         this.futureColor = futureColor;
         this.pastMaterial = pastMaterial;
         this.futureMaterial = futureMaterial;
+        this.predictedColor = SimulationManager.settings.predictedTrajectoryColor;
 
         // Create past trail GameObject
         pastTrail = new GameObject($"PastTrail");
@@ -72,6 +77,18 @@ public class Orbit : MonoBehaviour
         futureTrail.transform.SetParent(this.transform);
         futureRenderer = futureTrail.AddComponent<CustomLineRenderer>();
         SetupCustomLineRenderer(futureRenderer, futureColor, futureMaterial);
+
+        // Create predicted maneuver trail GameObject
+        predictedTrail = new GameObject($"PredictedTrail");
+        predictedTrail.transform.SetParent(this.transform);
+        predictedRenderer = predictedTrail.AddComponent<CustomLineRenderer>();
+        predictedMaterial = futureMaterial; // Use same material as future trail for now
+        SetupCustomLineRenderer(predictedRenderer, predictedColor, predictedMaterial);
+
+        // Configure dotted line for predicted trajectory based on settings
+        predictedRenderer.useDottedLine = SimulationManager.settings.useDottedPredictedTrajectories;
+        predictedRenderer.dashLength = SimulationManager.settings.predictedTrajectoryDashLength;
+        predictedRenderer.gapLength = SimulationManager.settings.predictedTrajectoryGapLength;
 
         BuildCompleteTrail(currentSimTime, simulationPtr);
     }
@@ -165,9 +182,9 @@ public class Orbit : MonoBehaviour
             // For now, we'll get all positions and find our body
             FfiVec3[] allPositions = new FfiVec3[SimulationManager.data.bodies.Count];
             ulong positionsCount = simulation_get_all_celestials_positions_at_time(
-                simPtr, 
-                simTime, 
-                allPositions, 
+                simPtr,
+                simTime,
+                allPositions,
                 (ulong)allPositions.Length
             );
 
@@ -187,7 +204,7 @@ public class Orbit : MonoBehaviour
                     return true;
                 }
             }
-            
+
             return false; // Body not found
         }
 
@@ -207,6 +224,9 @@ public class Orbit : MonoBehaviour
 
         // Clean up old points that exceed trail length limits
         CleanupOldPoints(currentSimTime);
+
+        // Update predicted trajectory if ManeuverPlannerUI has one for this ship
+        UpdatePredictedTrajectory();
 
         RefreshCustomRenderers();
     }
@@ -316,6 +336,36 @@ public class Orbit : MonoBehaviour
         while (futurePoints.Count > 0 && futurePoints[futurePoints.Count - 1].time > futureLimit)
         {
             futurePoints.RemoveAt(futurePoints.Count - 1);
+        }
+    }
+
+    /// <summary>
+    /// Updates predicted trajectory visualization from ManeuverPlannerUI
+    /// </summary>
+    private void UpdatePredictedTrajectory()
+    {
+        // Find ManeuverPlannerUI in the scene
+        var maneuverPlanner = FindFirstObjectByType<ManeuverPlannerUI>();
+
+        if (maneuverPlanner != null && maneuverPlanner.GetSelectedShipId() == Id)
+        {
+            // This ship is selected in the maneuver planner
+            Vector3[] predictedPoints = maneuverPlanner.GetCurrentPreviewTrajectory();
+
+            if (predictedPoints != null && predictedPoints.Length > 1)
+            {
+                predictedRenderer.SetPoints(predictedPoints);
+                predictedRenderer.showLine = true;
+            }
+            else
+            {
+                predictedRenderer.showLine = false;
+            }
+        }
+        else
+        {
+            // Hide predicted trail if this ship is not selected or no planner found
+            predictedRenderer.showLine = false;
         }
     }
 

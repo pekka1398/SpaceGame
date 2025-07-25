@@ -1,5 +1,5 @@
 use glam::DVec3;
-use super::physics::{Body, Ship, Simulation};
+use super::physics::{Body, Ship, Simulation, JointTrajectoryForSingleBody};
 use std::slice;
 use std::panic::AssertUnwindSafe;
 
@@ -845,4 +845,186 @@ pub unsafe extern "C" fn simulation_get_all_ships_positions_and_velocities_at_ti
     }
     
     write_count as u64
+}
+
+/// Executes a maneuver on a ship, permanently modifying its trajectory.
+/// 
+/// This function commits a delta-V maneuver to the ship's actual trajectory by applying 
+/// the velocity change at the specified time and recalculating the trajectory from that 
+/// point forward. This is used when the player confirms a planned maneuver or fires 
+/// engines in real-time.
+/// 
+/// ## Parameters
+/// * `sim_ptr`: Valid simulation instance pointer (mutable - will modify simulation)
+/// * `ship_id`: ID of the ship to modify
+/// * `maneuver_time`: Time at which to apply the delta-V (in sim_time units)
+/// * `delta_v`: Velocity change vector (AU/sim_time)
+/// * `target_time`: Time to extend the new trajectory to (in sim_time units)
+/// 
+/// ## Returns
+/// * **Success**: 1 if maneuver was successfully executed
+/// * **Failure**: 0 if:
+///   - Invalid simulation or ship ID
+///   - Maneuver time not available in trajectory
+///   - Internal computation error
+/// 
+/// ## Usage Notes
+/// * **Real-time burns**: Set `maneuver_time` to current simulation time
+/// * **Planned maneuvers**: Set `maneuver_time` to future time when maneuver should execute
+/// * **Retroactive changes**: Set `maneuver_time` to past time (will recalculate forward)
+/// * The ship's trajectory is **permanently modified** after this call
+/// * Use `simulation_preview_ship_maneuver()` to preview before committing
+/// 
+/// ## Example Usage
+/// ```c
+/// // Execute immediate prograde burn of 0.1 AU/sim_time
+/// FfiVec3 delta_v = {0.1, 0.0, 0.0};
+/// double current_time = get_current_simulation_time();
+/// double future_time = current_time + 10.0;
+/// 
+/// uint32_t result = simulation_execute_ship_maneuver(
+///     sim, ship_id, current_time, delta_v, future_time);
+/// 
+/// if (result == 1) {
+///     printf("Maneuver executed successfully\n");
+/// }
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn simulation_execute_ship_maneuver(
+    sim_ptr: *mut Simulation,
+    ship_id: u64,
+    maneuver_time: f64,
+    delta_v: FfiVec3,
+    target_time: f64,
+) -> u32 {
+    if sim_ptr.is_null() {
+        return 0;
+    }
+    
+    match unsafe { sim_ptr.as_mut() } {
+        Some(sim) => {
+            match std::panic::catch_unwind(AssertUnwindSafe(|| {
+                let rust_delta_v: DVec3 = delta_v.into();
+                sim.apply_ship_delta_v_at_time(ship_id, maneuver_time, rust_delta_v, target_time)
+            })) {
+                Ok(success) => if success { 1 } else { 0 },
+                Err(_) => {
+                    eprintln!("simulation_execute_ship_maneuver: Panic occurred during maneuver execution");
+                    0
+                }
+            }
+        },
+        None => {
+            eprintln!("simulation_execute_ship_maneuver: Invalid simulation pointer");
+            0
+        }
+    }
+}
+
+/// Previews what a ship's trajectory would look like after a planned maneuver without modifying the ship.
+/// 
+/// This function calculates a hypothetical trajectory showing what would happen if a delta-V
+/// maneuver were applied at a specific time, without actually modifying the ship's state.
+/// This is essential for maneuver planning, allowing players to preview trajectory changes
+/// before committing to the maneuver.
+/// 
+/// ## Parameters
+/// * `sim_ptr`: Valid simulation instance pointer (const - does not modify simulation)
+/// * `ship_id`: ID of the ship to preview maneuver for
+/// * `maneuver_time`: Time at which delta-V would be applied (sim_time units)
+/// * `delta_v`: Hypothetical velocity change vector (AU/sim_time)
+/// * `target_time`: Time to predict trajectory to (sim_time units)
+/// * `out_positions`: Pre-allocated buffer for predicted positions
+/// * `buffer_capacity`: Size of output buffer (number of FfiVec3 elements)
+/// 
+/// ## Returns
+/// * **Success**: Number of trajectory points written to buffer
+/// * **Failure**: 0 if:
+///   - Invalid parameters
+///   - Ship not found
+///   - Maneuver time not available in trajectory
+///   - Internal computation error
+/// 
+/// ## Usage Notes
+/// * This function is **read-only** - it never modifies the simulation
+/// * Results show trajectory as dashed/preview lines in the UI
+/// * Can be called repeatedly with different delta-V values for real-time preview
+/// * Use `simulation_execute_ship_maneuver()` to actually commit the maneuver
+/// * Sampling interval depends on ship integration timestep and buffer capacity
+/// 
+/// ## Example Usage
+/// ```c
+/// // Preview a 0.05 AU/sim_time prograde burn at future time
+/// FfiVec3 delta_v = {0.05, 0.0, 0.0};
+/// const size_t max_points = 1000;
+/// FfiVec3 predicted_positions[max_points];
+/// 
+/// uint64_t point_count = simulation_preview_ship_maneuver(
+///     sim, ship_id, future_time, delta_v, end_time,
+///     predicted_positions, max_points);
+/// 
+/// if (point_count > 0) {
+///     // Display predicted trajectory as dashed line
+///     render_dashed_trajectory(predicted_positions, point_count);
+/// }
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn simulation_preview_ship_maneuver(
+    sim_ptr: *const Simulation,
+    ship_id: u64,
+    maneuver_time: f64,
+    delta_v: FfiVec3,
+    target_time: f64,
+    out_positions: *mut FfiVec3,
+    buffer_capacity: usize,
+) -> u64 {
+    if sim_ptr.is_null() || out_positions.is_null() || buffer_capacity == 0 {
+        return 0;
+    }
+    
+    let sim = match unsafe { sim_ptr.as_ref() } {
+        Some(s) => s,
+        None => {
+            eprintln!("simulation_preview_ship_maneuver: Invalid simulation pointer");
+            return 0;
+        }
+    };
+    
+    let result = std::panic::catch_unwind(|| {
+        let rust_delta_v: DVec3 = delta_v.into();
+        sim.get_predicted_ship_trajectory_with_delta_v(ship_id, maneuver_time, rust_delta_v, target_time)
+    });
+    
+    let predicted_trajectory = match result {
+        Ok(Some(traj)) => traj,
+        Ok(None) => {
+            // Ship not found or maneuver time not available
+            return 0;
+        },
+        Err(_) => {
+            eprintln!("simulation_preview_ship_maneuver: Panic occurred during trajectory prediction");
+            return 0;
+        }
+    };
+    
+    // Sample the predicted trajectory at regular intervals
+    let mut point_count = 0;
+    let mut current_time = maneuver_time;
+    let time_step = (target_time - maneuver_time) / (buffer_capacity as f64).min(1000.0);
+    
+    let positions_slice = unsafe { 
+        slice::from_raw_parts_mut(out_positions, buffer_capacity) 
+    };
+    
+    while current_time <= target_time && point_count < buffer_capacity {
+        if let Some((position, _)) = predicted_trajectory.get_position_and_velocity_at_time(current_time) {
+            positions_slice[point_count] = position.into();
+            point_count += 1;
+            current_time += time_step;
+        } else {
+            break;
+        }
+    }
+    
+    point_count as u64
 }

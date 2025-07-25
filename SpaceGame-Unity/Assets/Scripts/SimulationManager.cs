@@ -92,10 +92,35 @@ public class SimulationManager : MonoBehaviour
         ulong bufferCapacity
     );
 
+    [DllImport(DllName)]
+    private static extern uint simulation_execute_ship_maneuver(
+        IntPtr simPtr,
+        ulong shipId,
+        double maneuverTime,
+        FfiVec3 deltaV,
+        double targetTime
+    );
+
+    [DllImport(DllName)]
+    private static extern ulong simulation_preview_ship_maneuver(
+        IntPtr simPtr,
+        ulong shipId,
+        double maneuverTime,
+        FfiVec3 deltaV,
+        double targetTime,
+        [Out] FfiVec3[] outPositions,
+        ulong bufferCapacity
+    );
+
     #endregion
 
     #region Runtime Variables
     private IntPtr simulationPtr;
+    
+    /// <summary>
+    /// Public access to simulation pointer for external classes
+    /// </summary>
+    public IntPtr SimulationPtr => simulationPtr;
 
     public Dictionary<long, GameObject> objMap = new Dictionary<long, GameObject>();
 
@@ -207,6 +232,11 @@ public class SimulationManager : MonoBehaviour
         // 5. Update all components with current data
         UpdateComponents();
 
+        // Test key - press 'T' to test delta-V system
+        if (Input.GetKeyDown(KeyCode.T))
+        {
+            TestDeltaVSystem();
+        }
     }
 
     void LateUpdate()
@@ -472,4 +502,179 @@ public class SimulationManager : MonoBehaviour
             }
         }
     }
+
+    #region Maneuver System
+    /// <summary>
+    /// Executes a maneuver on a ship at the current game time (real-time engine burn)
+    /// This permanently modifies the ship's trajectory.
+    /// </summary>
+    /// <param name="shipId">ID of the ship to modify</param>
+    /// <param name="deltaV">Velocity change in AU/day units</param>
+    /// <returns>True if maneuver was successfully executed, false otherwise</returns>
+    public static bool ExecuteShipManeuverNow(long shipId, Vector3d deltaV)
+    {
+        if (Instance?.simulationPtr == IntPtr.Zero) return false;
+
+        // Convert deltaV from AU/day to AU/sim_time
+        FfiVec3 deltaVSimTime = new FfiVec3
+        {
+            x = deltaV.x / SIM_TIME_UNITS_PER_DAY,
+            y = deltaV.y / SIM_TIME_UNITS_PER_DAY,
+            z = deltaV.z / SIM_TIME_UNITS_PER_DAY
+        };
+
+        double targetTime = Instance.current_gametime_by_sim_time + Instance.prolong_day_count * settings.dt_by_sim_time;
+
+        uint result = simulation_execute_ship_maneuver(
+            Instance.simulationPtr,
+            (ulong)shipId,
+            Instance.current_gametime_by_sim_time,
+            deltaVSimTime,
+            targetTime
+        );
+
+        return result == 1;
+    }
+
+    /// <summary>
+    /// Executes a planned maneuver on a ship at a specific future time.
+    /// This permanently modifies the ship's trajectory.
+    /// </summary>
+    /// <param name="shipId">ID of the ship to modify</param>
+    /// <param name="maneuverTimeSimTime">Time to execute the maneuver (in sim_time units)</param>
+    /// <param name="deltaV">Velocity change in AU/day units</param>
+    /// <returns>True if maneuver was successfully executed, false otherwise</returns>
+    public static bool ExecuteShipManeuverAtTime(long shipId, double maneuverTimeSimTime, Vector3d deltaV)
+    {
+        if (Instance?.simulationPtr == IntPtr.Zero) return false;
+
+        // Convert deltaV from AU/day to AU/sim_time
+        FfiVec3 deltaVSimTime = new FfiVec3
+        {
+            x = deltaV.x / SIM_TIME_UNITS_PER_DAY,
+            y = deltaV.y / SIM_TIME_UNITS_PER_DAY,
+            z = deltaV.z / SIM_TIME_UNITS_PER_DAY
+        };
+
+        double targetTime = maneuverTimeSimTime + Instance.prolong_day_count * settings.dt_by_sim_time;
+
+        uint result = simulation_execute_ship_maneuver(
+            Instance.simulationPtr,
+            (ulong)shipId,
+            maneuverTimeSimTime,
+            deltaVSimTime,
+            targetTime
+        );
+
+        return result == 1;
+    }
+
+    /// <summary>
+    /// Previews what a ship's trajectory would look like after a planned maneuver.
+    /// This is read-only and does not modify the ship's actual trajectory.
+    /// </summary>
+    /// <param name="shipId">ID of the ship to preview maneuver for</param>
+    /// <param name="maneuverTimeSimTime">Time when maneuver would be executed (in sim_time units)</param>
+    /// <param name="deltaV">Velocity change in AU/day units</param>
+    /// <param name="maxPoints">Maximum number of trajectory points to return</param>
+    /// <returns>Array of world positions for the predicted trajectory, or null if failed</returns>
+    public static Vector3[] PreviewShipManeuver(long shipId, double maneuverTimeSimTime, Vector3d deltaV, int maxPoints = 1000)
+    {
+        if (Instance?.simulationPtr == IntPtr.Zero) return null;
+
+        // Convert deltaV from AU/day to AU/sim_time
+        FfiVec3 deltaVSimTime = new FfiVec3
+        {
+            x = deltaV.x / SIM_TIME_UNITS_PER_DAY,
+            y = deltaV.y / SIM_TIME_UNITS_PER_DAY,
+            z = deltaV.z / SIM_TIME_UNITS_PER_DAY
+        };
+
+        FfiVec3[] positions = new FfiVec3[maxPoints];
+        double targetTime = maneuverTimeSimTime + Instance.prolong_day_count * settings.dt_by_sim_time;
+
+        ulong pointCount = simulation_preview_ship_maneuver(
+            Instance.simulationPtr,
+            (ulong)shipId,
+            maneuverTimeSimTime,
+            deltaVSimTime,
+            targetTime,
+            positions,
+            (ulong)maxPoints
+        );
+
+        if (pointCount == 0) return null;
+
+        // Convert to Unity world coordinates
+        Vector3[] worldPositions = new Vector3[pointCount];
+        for (ulong i = 0; i < pointCount; i++)
+        {
+            worldPositions[i] = new Vector3(
+                (float)(positions[i].x * settings.worldScale),
+                (float)(positions[i].y * settings.worldScale),
+                (float)(positions[i].z * settings.worldScale)
+            );
+        }
+
+        return worldPositions;
+    }
+
+    /// <summary>
+    /// Test function to verify delta-V system works
+    /// Call this from Update() with a key press to test
+    /// </summary>
+    public static void TestDeltaVSystem()
+    {
+        if (Instance?.simulationPtr == IntPtr.Zero)
+        {
+            Debug.LogError("No simulation running");
+            return;
+        }
+
+        // Find first ship in the data
+        if (data.ships.Count == 0)
+        {
+            Debug.LogError("No ships available for testing");
+            return;
+        }
+
+        long testShipId = data.ships[0].id;
+        Debug.Log($"Testing delta-V system with ship ID: {testShipId}");
+
+        // Test 1: Preview a small prograde burn in the near future
+        double currentTime = Instance.current_gametime_by_sim_time;
+        double futureTime = currentTime + 1.0; // Try just 1 sim_time unit in the future
+        Vector3d testDeltaV = new Vector3d(0.01, 0.0, 0.0); // Small prograde burn in AU/day
+        
+        Debug.Log($"Current sim time: {currentTime:F3}");
+        Debug.Log($"Trying preview at time: {futureTime:F3}");
+        Debug.Log($"Furthest predicted time: {Instance.furthest_predict_time_by_sim_time:F3}");
+        
+        Vector3[] predictedTrajectory = PreviewShipManeuver(testShipId, futureTime, testDeltaV);
+        
+        if (predictedTrajectory != null)
+        {
+            Debug.Log($"Preview successful: Got {predictedTrajectory.Length} trajectory points");
+            Debug.Log($"First predicted position: {predictedTrajectory[0]}");
+            Debug.Log($"Last predicted position: {predictedTrajectory[predictedTrajectory.Length - 1]}");
+        }
+        else
+        {
+            Debug.LogError($"Preview failed - no trajectory returned. Future time {futureTime:F3} might be beyond available trajectory data ({Instance.furthest_predict_time_by_sim_time:F3})");
+        }
+
+        // Test 2: Execute a real-time burn (very small to not disrupt simulation too much)
+        Vector3d smallBurn = new Vector3d(0.001, 0.0, 0.0); // Tiny burn
+        bool executeSuccess = ExecuteShipManeuverNow(testShipId, smallBurn);
+
+        if (executeSuccess)
+        {
+            Debug.Log("Real-time maneuver executed successfully");
+        }
+        else
+        {
+            Debug.LogError("Real-time maneuver execution failed");
+        }
+    }
+    #endregion
 }

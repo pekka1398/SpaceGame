@@ -10,3 +10,4 @@ mod ffi;
 // 將 FFI 模組中的所有公開項目 (我們所有的 extern "C" 函式) 
 // 重新匯出到函式庫的根命名空間下，這樣連結器才能找到它們。
 pub use ffi::*;
+pub use physics::JointTrajectoryForSingleBody;

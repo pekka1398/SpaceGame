@@ -132,7 +132,7 @@ MonoBehaviour:
       z: 0.001775099141712734
   ships:
   - name: Ship1
-    id: 100
+    id: 1001
     mass_solar_masses: 0.0000000001
     radius_km: 70000
     color: {r: 1, g: 1, b: 0, a: 1}
