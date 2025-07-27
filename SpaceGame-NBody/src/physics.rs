@@ -649,5 +649,34 @@ impl Simulation {
             }
         }
     }
+
+    /// Calculate the central body (primary gravitational influence) for a ship at a given time
+    /// Uses osculating elements approach from the orbit_analysis module
+    pub fn get_central_body_for_ship(&self, ship_id: u64, t: f64) -> Option<u64> {
+        // Get ship's position and velocity at the specified time
+        let (ship_position, ship_velocity) = self.get_single_ship_position_and_velocity_state(t, ship_id)?;
+        
+        // Get celestial body positions and velocities at the specified time
+        let (body_positions, body_velocities) = self.get_bodies_position_and_velocity_state(t)?;
+        
+        // Prepare data for orbit analysis
+        let mut body_masses = Vec::with_capacity(self.bodies_count);
+        let mut body_ids = Vec::with_capacity(self.bodies_count);
+        
+        for body in &self.current_snapshot.bodies {
+            body_masses.push(body.mass_by_solar_mass);
+            body_ids.push(body.id);
+        }
+        
+        // Use orbit analysis module to find central body
+        crate::orbit_analysis::find_central_body(
+            ship_position,
+            ship_velocity,
+            &body_positions,
+            &body_velocities,
+            &body_masses,
+            &body_ids,
+        )
+    }
 }
 

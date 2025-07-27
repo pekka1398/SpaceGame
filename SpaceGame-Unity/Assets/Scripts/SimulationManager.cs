@@ -112,6 +112,13 @@ public class SimulationManager : MonoBehaviour
         ulong bufferCapacity
     );
 
+    [DllImport(DllName)]
+    private static extern ulong simulation_get_central_body(
+        IntPtr simPtr,
+        ulong shipId,
+        double t
+    );
+
     #endregion
 
     #region Runtime Variables
@@ -675,6 +682,55 @@ public class SimulationManager : MonoBehaviour
         {
             Debug.LogError("Real-time maneuver execution failed");
         }
+    }
+
+    /// <summary>
+    /// Determines the central body (primary gravitational influence) for a ship at a given time.
+    /// Uses osculating elements approach to find which celestial body has the strongest influence.
+    /// </summary>
+    /// <param name="shipId">ID of the ship to analyze</param>
+    /// <param name="timeSimTime">Time at which to determine central body (in sim_time units)</param>
+    /// <returns>ID of the central body, or 0 if no central body found or error occurred</returns>
+    public static long GetCentralBodyForShip(long shipId, double timeSimTime)
+    {
+        Debug.Log($"DEBUG: GetCentralBodyForShip called for ship {shipId} at time {timeSimTime:F6}");
+        
+        if (Instance?.simulationPtr == IntPtr.Zero) 
+        {
+            Debug.LogError($"DEBUG: GetCentralBodyForShip - simulationPtr is null or zero");
+            return -1;  // Use -1 for C# errors
+        }
+
+        Debug.Log($"DEBUG: Calling FFI simulation_get_central_body with ptr={Instance.simulationPtr}, ship={shipId}, time={timeSimTime:F6}");
+
+        ulong result = simulation_get_central_body(
+            Instance.simulationPtr,
+            (ulong)shipId,
+            timeSimTime
+        );
+
+        Debug.Log($"DEBUG: FFI simulation_get_central_body returned: {result}");
+
+        // Convert u64::MAX (Rust error) to -1 (C# error)
+        if (result == ulong.MaxValue)
+        {
+            Debug.Log($"DEBUG: No central body found for ship {shipId}");
+            return -1;
+        }
+
+        return (long)result;
+    }
+
+    /// <summary>
+    /// Determines the central body for a ship at the current game time.
+    /// Convenience method that uses the current simulation time.
+    /// </summary>
+    /// <param name="shipId">ID of the ship to analyze</param>
+    /// <returns>ID of the central body, or 0 if no central body found or error occurred</returns>
+    public static long GetCentralBodyForShipNow(long shipId)
+    {
+        if (Instance == null) return 0;
+        return GetCentralBodyForShip(shipId, Instance.current_gametime_by_sim_time);
     }
     #endregion
 }

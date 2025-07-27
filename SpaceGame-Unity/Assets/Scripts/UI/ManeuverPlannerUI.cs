@@ -26,6 +26,14 @@ public class ManeuverPlannerUI : MonoBehaviour
         out FfiVec3 outPosition,
         out FfiVec3 outVelocity
     );
+
+    [DllImport(DllName)]
+    private static extern ulong simulation_get_all_celestials_positions_at_time(
+        IntPtr simPtr, 
+        double t, 
+        [Out] FfiVec3[] out_positions, 
+        ulong len
+    );
     #endregion
     [Header("UI References")]
     [Tooltip("Dropdown to select which ship to plan maneuvers for")]
@@ -436,7 +444,7 @@ public class ManeuverPlannerUI : MonoBehaviour
 
     /// <summary>
     /// Convert Prograde/Normal/Radial delta-V to simulation X/Y/Z coordinates
-    /// based on ship's orbital state at the specified time
+    /// based on ship's orbital state at the specified time, using dynamic central body detection
     /// </summary>
     /// <param name="shipId">Ship ID</param>
     /// <param name="maneuverTime">Time at which to calculate reference frame</param>
@@ -451,13 +459,13 @@ public class ManeuverPlannerUI : MonoBehaviour
         }
 
         // Get ship position and velocity at maneuver time
-        FfiVec3 position, velocity;
+        FfiVec3 shipPosition, shipVelocity;
         uint result = simulation_get_single_ship_position_and_velocity_at_time(
             simulationManager.SimulationPtr,
             (ulong)shipId,
             maneuverTime,
-            out position,
-            out velocity
+            out shipPosition,
+            out shipVelocity
         );
 
         if (result == 0)
@@ -466,16 +474,37 @@ public class ManeuverPlannerUI : MonoBehaviour
             return Vector3d.zero;
         }
 
+        // Find the central body (primary gravitational influence)
+        long centralBodyId = SimulationManager.GetCentralBodyForShip(shipId, maneuverTime);
+        if (centralBodyId == 0)
+        {
+            Debug.LogWarning($"ConvertOrbitalToSimulationFrame: No central body found for ship {shipId}, falling back to origin");
+            // Fall back to origin-based calculation
+            return ConvertOrbitalToSimulationFrameOriginBased(shipPosition, shipVelocity, progradeNormalRadial);
+        }
+
+        // Get central body position and velocity
+        Vector3d centralBodyPosition, centralBodyVelocity;
+        if (!GetCentralBodyPositionAndVelocity(centralBodyId, maneuverTime, out centralBodyPosition, out centralBodyVelocity))
+        {
+            Debug.LogError($"ConvertOrbitalToSimulationFrame: Failed to get central body {centralBodyId} state");
+            return Vector3d.zero;
+        }
+
         // Convert to Vector3d for calculations
-        Vector3d pos = new Vector3d(position.x, position.y, position.z);
-        Vector3d vel = new Vector3d(velocity.x, velocity.y, velocity.z);
+        Vector3d shipPos = new Vector3d(shipPosition.x, shipPosition.y, shipPosition.z);
+        Vector3d shipVel = new Vector3d(shipVelocity.x, shipVelocity.y, shipVelocity.z);
+
+        // Calculate relative position and velocity (ship relative to central body)
+        Vector3d relativePosition = shipPos - centralBodyPosition;
+        Vector3d relativeVelocity = shipVel - centralBodyVelocity;
 
         // Calculate orbital reference frame vectors
-        // Prograde: Direction of velocity (normalized)
-        Vector3d prograde = vel.normalized;
+        // Prograde: Direction of relative velocity (normalized)
+        Vector3d prograde = relativeVelocity.normalized;
 
-        // Radial: Direction from central body (origin) to ship (normalized)
-        Vector3d radial = pos.normalized;
+        // Radial: Direction from central body to ship (normalized)
+        Vector3d radial = relativePosition.normalized;
 
         // Normal: Prograde × Radial (perpendicular to orbital plane)
         Vector3d normal = Vector3d.Cross(prograde, radial).normalized;
@@ -491,5 +520,89 @@ public class ManeuverPlannerUI : MonoBehaviour
             progradeNormalRadial.z * radial;     // Radial component
 
         return simulationDeltaV;
+    }
+
+    /// <summary>
+    /// Fallback method for origin-based orbital reference frame (legacy behavior)
+    /// </summary>
+    private Vector3d ConvertOrbitalToSimulationFrameOriginBased(FfiVec3 shipPosition, FfiVec3 shipVelocity, Vector3d progradeNormalRadial)
+    {
+        Vector3d pos = new Vector3d(shipPosition.x, shipPosition.y, shipPosition.z);
+        Vector3d vel = new Vector3d(shipVelocity.x, shipVelocity.y, shipVelocity.z);
+
+        Vector3d prograde = vel.normalized;
+        Vector3d radial = pos.normalized;
+        Vector3d normal = Vector3d.Cross(prograde, radial).normalized;
+        radial = Vector3d.Cross(normal, prograde).normalized;
+
+        return progradeNormalRadial.x * prograde + progradeNormalRadial.y * normal + progradeNormalRadial.z * radial;
+    }
+
+    /// <summary>
+    /// Get position and velocity of a celestial body at a given time
+    /// </summary>
+    private bool GetCentralBodyPositionAndVelocity(long bodyId, double time, out Vector3d position, out Vector3d velocity)
+    {
+        position = Vector3d.zero;
+        velocity = Vector3d.zero;
+
+        if (SimulationManager.data?.bodies == null)
+        {
+            return false;
+        }
+
+        // Find the body index from its ID
+        int bodyIndex = -1;
+        for (int i = 0; i < SimulationManager.data.bodies.Count; i++)
+        {
+            if (SimulationManager.data.bodies[i].id == bodyId)
+            {
+                bodyIndex = i;
+                break;
+            }
+        }
+
+        if (bodyIndex == -1)
+        {
+            Debug.LogError($"GetCentralBodyPositionAndVelocity: Body ID {bodyId} not found");
+            return false;
+        }
+
+        // Get all celestial body positions at the specified time
+        FfiVec3[] bodyPositions = new FfiVec3[SimulationManager.data.bodies.Count];
+        ulong positionCount = simulation_get_all_celestials_positions_at_time(
+            simulationManager.SimulationPtr,
+            time,
+            bodyPositions,
+            (ulong)bodyPositions.Length
+        );
+
+        if (positionCount == 0 || (ulong)bodyIndex >= positionCount)
+        {
+            Debug.LogError($"GetCentralBodyPositionAndVelocity: Failed to get body positions at time {time}");
+            return false;
+        }
+
+        // For now, we only have position. Velocity calculation would require additional FFI calls
+        // or we could estimate it from nearby time samples
+        position = new Vector3d(bodyPositions[bodyIndex].x, bodyPositions[bodyIndex].y, bodyPositions[bodyIndex].z);
+        
+        // Estimate velocity using finite difference (simple approximation)
+        double dt = 0.001; // Small time step
+        FfiVec3[] futurePositions = new FfiVec3[SimulationManager.data.bodies.Count];
+        ulong futureCount = simulation_get_all_celestials_positions_at_time(
+            simulationManager.SimulationPtr,
+            time + dt,
+            futurePositions,
+            (ulong)futurePositions.Length
+        );
+
+        if (futureCount > (ulong)bodyIndex)
+        {
+            Vector3d futurePosition = new Vector3d(futurePositions[bodyIndex].x, futurePositions[bodyIndex].y, futurePositions[bodyIndex].z);
+            velocity = (futurePosition - position) / dt;
+        }
+
+        return true;
     }
 }

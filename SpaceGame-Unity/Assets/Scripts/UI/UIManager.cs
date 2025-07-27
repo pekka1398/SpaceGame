@@ -17,6 +17,9 @@ public class UIManager : MonoBehaviour
     [Tooltip("Reference to the maneuver planner UI component")]
     public ManeuverPlannerUI maneuverPlannerUI;
 
+    [Tooltip("Reference to the ship status UI component")]
+    public ShipStatusUI shipStatusUI;
+
     [Header("UI Containers")]
     [Tooltip("Parent transform for HUD elements")]
     public Transform hudParent;
@@ -34,12 +37,18 @@ public class UIManager : MonoBehaviour
     [Tooltip("Key to toggle maneuver planner UI")]
     public KeyCode maneuverPlannerToggleKey = KeyCode.V;
 
+    [Tooltip("Key to toggle ship status UI")]
+    public KeyCode shipStatusToggleKey = KeyCode.I;
+
     [Header("UI State")]
     [Tooltip("Current visibility state of icon overlay")]
     [SerializeField] private bool iconOverlayVisible = true;
 
     [Tooltip("Current visibility state of maneuver planner")]
     [SerializeField] private bool maneuverPlannerVisible = false;
+
+    [Tooltip("Current visibility state of ship status UI")]
+    [SerializeField] private bool shipStatusVisible = true;
 
     [Header("Selection State")]
     [Tooltip("Currently selected celestial body ID (-1 if none)")]
@@ -76,6 +85,12 @@ public class UIManager : MonoBehaviour
         // Initialize UI components
         // Set initial icon visibility
         SetIconVisibility(iconOverlayVisible);
+        
+        // Set initial ship status visibility
+        if (shipStatusUI != null && shipStatusUI.gameObject != null)
+        {
+            shipStatusUI.gameObject.SetActive(shipStatusVisible);
+        }
     }
 
 
@@ -133,6 +148,16 @@ public class UIManager : MonoBehaviour
             if (maneuverPlannerUI == null)
             {
                 CreateManeuverPlannerUI();
+            }
+        }
+
+        // Find or create ship status UI component
+        if (shipStatusUI == null && hudParent != null)
+        {
+            shipStatusUI = GetComponentInChildren<ShipStatusUI>();
+            if (shipStatusUI == null)
+            {
+                CreateShipStatusUI();
             }
         }
     }
@@ -355,6 +380,112 @@ public class UIManager : MonoBehaviour
         Debug.Log("Maneuver Planner UI created automatically");
     }
 
+    void CreateShipStatusUI()
+    {
+        // Create ship status panel container
+        GameObject shipStatusGO = new GameObject("Ship Status Panel");
+        shipStatusGO.transform.SetParent(hudParent, false);
+
+        // Add RectTransform component first (required for UI elements)
+        RectTransform panelRect = shipStatusGO.AddComponent<RectTransform>();
+
+        // Add the ShipStatusUI component
+        shipStatusUI = shipStatusGO.AddComponent<ShipStatusUI>();
+
+        // Set up the panel layout
+        panelRect.anchorMin = new Vector2(0.02f, 0.5f); // Left side, vertically centered
+        panelRect.anchorMax = new Vector2(0.35f, 0.98f); // Takes up left third of screen
+        panelRect.offsetMin = Vector2.zero;
+        panelRect.offsetMax = Vector2.zero;
+
+        // Add background panel
+        Image backgroundImage = shipStatusGO.AddComponent<Image>();
+        backgroundImage.color = new Color(0.1f, 0.1f, 0.1f, 0.8f); // Semi-transparent dark background
+
+        // Create content area with padding
+        GameObject contentArea = new GameObject("Content Area");
+        contentArea.transform.SetParent(shipStatusGO.transform, false);
+        
+        RectTransform contentRect = contentArea.AddComponent<RectTransform>();
+        contentRect.anchorMin = Vector2.zero;
+        contentRect.anchorMax = Vector2.one;
+        contentRect.offsetMin = new Vector2(10, 10); // Padding
+        contentRect.offsetMax = new Vector2(-10, -10);
+
+        // Add vertical layout group for automatic positioning
+        VerticalLayoutGroup layout = contentArea.AddComponent<VerticalLayoutGroup>();
+        layout.spacing = 5;
+        layout.padding = new RectOffset(5, 5, 5, 5);
+        layout.childAlignment = TextAnchor.UpperLeft;
+        layout.childControlWidth = true;
+        layout.childControlHeight = false;
+        layout.childForceExpandWidth = true;
+
+        // Create UI elements
+        CreateShipStatusDropdown(contentArea);
+        CreateShipStatusInfoTexts(contentArea);
+
+        // Start with visibility based on current state
+        shipStatusGO.SetActive(shipStatusVisible);
+
+        Debug.Log("Ship Status UI created automatically");
+    }
+
+    void CreateShipStatusDropdown(GameObject parent)
+    {
+        // Create ship selection dropdown
+        Dropdown dropdown;
+        CreateDropdown(parent, "Ship Selection", Vector2.zero, Vector2.zero, out dropdown);
+        shipStatusUI.shipSelectionDropdown = dropdown;
+    }
+
+    void CreateShipStatusInfoTexts(GameObject parent)
+    {
+        // Create all the text displays for ship information
+        shipStatusUI.shipNameText = CreateStatusText(parent, "Ship: Loading...");
+        shipStatusUI.simulationTimeText = CreateStatusText(parent, "Time: 0.00 days");
+        
+        // Add separator
+        CreateStatusText(parent, "─── STATUS ───");
+        
+        shipStatusUI.velocityMagnitudeText = CreateStatusText(parent, "Speed: 0.00 km/s");
+        shipStatusUI.velocityComponentsText = CreateStatusText(parent, "Velocity: (0.000, 0.000, 0.000) AU/day");
+        
+        // Add separator
+        CreateStatusText(parent, "─── ORBIT ───");
+        
+        shipStatusUI.centralBodyText = CreateStatusText(parent, "Primary: None");
+        shipStatusUI.distanceToCentralBodyText = CreateStatusText(parent, "Distance: N/A");
+        shipStatusUI.relativeVelocityText = CreateStatusText(parent, "Relative Speed: N/A");
+        shipStatusUI.orbitalSpeedText = CreateStatusText(parent, "Orbital Speed: N/A");
+        shipStatusUI.altitudeText = CreateStatusText(parent, "Altitude: N/A");
+        shipStatusUI.orbitalPeriodText = CreateStatusText(parent, "Period: N/A");
+        
+        // Add separator
+        CreateStatusText(parent, "─── POSITION ───");
+        
+        shipStatusUI.coordinatesText = CreateStatusText(parent, "Position: (0.0000, 0.0000, 0.0000) AU");
+    }
+
+    Text CreateStatusText(GameObject parent, string initialText)
+    {
+        GameObject textGO = new GameObject($"Status Text - {initialText.Split(':')[0]}");
+        textGO.transform.SetParent(parent.transform, false);
+
+        // Add ContentSizeFitter for automatic height
+        ContentSizeFitter sizeFitter = textGO.AddComponent<ContentSizeFitter>();
+        sizeFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+        Text textComp = textGO.AddComponent<Text>();
+        textComp.text = initialText;
+        textComp.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        textComp.fontSize = 12;
+        textComp.color = Color.white;
+        textComp.alignment = TextAnchor.MiddleLeft;
+
+        return textComp;
+    }
+
     // Helper methods for creating UI elements
     void CreateDropdown(GameObject parent, string labelText, Vector2 anchorMin, Vector2 anchorMax, out Dropdown dropdown)
     {
@@ -571,6 +702,12 @@ public class UIManager : MonoBehaviour
             ToggleManeuverPlanner();
         }
 
+        // Toggle ship status UI
+        if (Input.GetKeyDown(shipStatusToggleKey))
+        {
+            ToggleShipStatus();
+        }
+
         // Future: Add more global UI input handling here
         // Example:
         // if (Input.GetKeyDown(minimapToggleKey))
@@ -611,6 +748,22 @@ public class UIManager : MonoBehaviour
         }
 
         Debug.Log($"Maneuver planner toggled: {(maneuverPlannerVisible ? "ON" : "OFF")}");
+    }
+
+    /// <summary>
+    /// Toggle the ship status UI on/off.
+    /// </summary>
+    public void ToggleShipStatus()
+    {
+        shipStatusVisible = !shipStatusVisible;
+
+        // Show/hide the ship status UI panel
+        if (shipStatusUI != null && shipStatusUI.gameObject != null)
+        {
+            shipStatusUI.gameObject.SetActive(shipStatusVisible);
+        }
+
+        Debug.Log($"Ship status UI toggled: {(shipStatusVisible ? "ON" : "OFF")}");
     }
 
     /// <summary>

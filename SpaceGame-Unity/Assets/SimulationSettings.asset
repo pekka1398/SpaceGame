@@ -38,9 +38,9 @@ MonoBehaviour:
   screenEdgeBuffer: 50
   fadeSpeed: 3
   enableIconSelection: 1
-  defaultBodyDistance: 1
-  defaultShipDistance: 1
-  minDistance: 0.2
+  defaultBodyDistance: 0.1
+  defaultShipDistance: 0.1
+  minDistance: 0.1
   transitionDuration: 1.5
   mouseSensitivity: 2
   zoomSensitivity: 10

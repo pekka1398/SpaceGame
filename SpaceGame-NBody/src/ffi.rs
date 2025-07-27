@@ -2,6 +2,7 @@ use glam::DVec3;
 use super::physics::{Body, Ship, Simulation, JointTrajectoryForSingleBody};
 use std::slice;
 use std::panic::AssertUnwindSafe;
+use std::io::Write;
 
 
 
@@ -1027,4 +1028,137 @@ pub unsafe extern "C" fn simulation_preview_ship_maneuver(
     }
     
     point_count as u64
+}
+
+/// Determines the central body (primary gravitational influence) for a ship at a given time.
+/// 
+/// This function uses the osculating elements approach to identify which celestial body 
+/// has the strongest gravitational influence on a ship at a specific moment. It calculates 
+/// what the orbital period would be for each celestial body if it were the only gravitational
+/// influence, then returns the ID of the body that would give the shortest period.
+/// 
+/// This is crucial for:
+/// * **Orbital reference frames**: Determining the correct body for prograde/radial/normal directions
+/// * **Sphere of influence**: Identifying when ships transition between gravitational domains  
+/// * **Maneuver planning**: Using the correct primary body for orbital mechanics calculations
+/// * **Mission analysis**: Understanding which body dominates the spacecraft's motion
+/// 
+/// ## Parameters
+/// * `sim_ptr`: Valid simulation instance pointer (const - does not modify simulation)
+/// * `ship_id`: ID of the ship to analyze
+/// * `t`: Time at which to determine central body (sim_time units)
+/// 
+/// ## Returns
+/// * **Success**: ID of the central body (celestial body with strongest influence)
+/// * **Failure**: 0 if:
+///   - Invalid simulation or ship ID
+///   - Ship trajectory not available at specified time
+///   - All trajectories relative to celestial bodies are hyperbolic (escape velocity)
+///   - Internal computation error
+/// 
+/// ## Algorithm
+/// The function uses Principia mod's approach:
+/// 1. Gets ship position and velocity at time `t`
+/// 2. For each celestial body, calculates relative motion
+/// 3. Computes osculating orbital period using two-body mechanics:
+///    - Specific energy: E = v²/2 - μ/r
+///    - Semi-major axis: a = -μ/(2E) 
+///    - Period: T = 2π√(a³/μ)
+/// 4. Returns ID of body giving shortest period
+/// 
+/// ## Usage Notes
+/// * **Performance**: Very fast (~10 arithmetic operations per celestial body)
+/// * **Frequency**: Can be called frequently without performance impact
+/// * **Accuracy**: Results change smoothly as ships move between influence spheres
+/// * **Edge cases**: Ships on escape trajectories may return 0 (no central body)
+/// 
+/// ## Example Usage
+/// ```c
+/// // Determine central body for maneuver planning
+/// double current_time = get_current_simulation_time();
+/// uint64_t central_body_id = simulation_get_central_body(sim, ship_id, current_time);
+/// 
+/// if (central_body_id != 0) {
+///     printf("Ship %llu is primarily influenced by body %llu\n", ship_id, central_body_id);
+///     // Use this body for orbital reference frame calculations
+/// } else {
+///     printf("Ship %llu is on escape trajectory\n", ship_id);
+/// }
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn simulation_get_central_body(
+    sim_ptr: *const Simulation,
+    ship_id: u64,
+    t: f64,
+) -> u64 {
+    // Add debug logging to file
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("/mnt/host/d/sungw/桌面/SpaceGame/SpaceGame-Unity/rust_debug.log")
+    {
+        let _ = writeln!(file, "[FFI] simulation_get_central_body called: ship_id={}, t={:.6}", ship_id, t);
+    }
+    
+    if sim_ptr.is_null() {
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("/mnt/host/d/sungw/桌面/SpaceGame/SpaceGame-Unity/rust_debug.log")
+        {
+            let _ = writeln!(file, "[FFI] ERROR: sim_ptr is null");
+        }
+        return 0;
+    }
+    
+    let sim = match unsafe { sim_ptr.as_ref() } {
+        Some(s) => s,
+        None => {
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("/mnt/host/d/sungw/桌面/SpaceGame/SpaceGame-Unity/rust_debug.log")
+            {
+                let _ = writeln!(file, "[FFI] ERROR: Invalid simulation pointer");
+            }
+            return 0;
+        }
+    };
+    
+    let result = std::panic::catch_unwind(|| {
+        sim.get_central_body_for_ship(ship_id, t)
+    });
+    
+    match result {
+        Ok(Some(body_id)) => {
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("/mnt/host/d/sungw/桌面/SpaceGame/SpaceGame-Unity/rust_debug.log")
+            {
+                let _ = writeln!(file, "[FFI] SUCCESS: Found central body {}", body_id);
+            }
+            body_id
+        },
+        Ok(None) => {
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("/mnt/host/d/sungw/桌面/SpaceGame/SpaceGame-Unity/rust_debug.log")
+            {
+                let _ = writeln!(file, "[FFI] No central body found (ship not found, time not available, or all hyperbolic)");
+            }
+            u64::MAX  // Use max value instead of 0 to avoid confusion with valid ID 0
+        },
+        Err(_) => {
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("/mnt/host/d/sungw/桌面/SpaceGame/SpaceGame-Unity/rust_debug.log")
+            {
+                let _ = writeln!(file, "[FFI] ERROR: Panic occurred during central body calculation");
+            }
+            u64::MAX  // Use max value for errors too
+        }
+    }
 }

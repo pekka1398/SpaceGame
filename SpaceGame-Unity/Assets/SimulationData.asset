@@ -16,7 +16,7 @@ MonoBehaviour:
   - name: Sun
     id: 0
     mass_solar_masses: 1
-    radius_km: 700000
+    radius_km: 100000
     color: {r: 1, g: 0.8103016, b: 0, a: 0}
     initialPosition_au:
       x: -0.007030714858155521
@@ -29,7 +29,7 @@ MonoBehaviour:
   - name: Mercury
     id: 1
     mass_solar_masses: 0.00000016601142
-    radius_km: 700000
+    radius_km: 100000
     color: {r: 1, g: 0.89130425, b: 0.5691823, a: 0}
     initialPosition_au:
       x: 0.2688705183725651
@@ -42,7 +42,7 @@ MonoBehaviour:
   - name: Venus
     id: 2
     mass_solar_masses: 0.00000244783
-    radius_km: 700000
+    radius_km: 100000
     color: {r: 1, g: 0.8773132, b: 0, a: 0}
     initialPosition_au:
       x: -0.6053670368022286
@@ -55,7 +55,7 @@ MonoBehaviour:
   - name: Earth
     id: 3
     mass_solar_masses: 0.000003003
-    radius_km: 700000
+    radius_km: 63780
     color: {r: 0, g: 0.27425385, b: 1, a: 0}
     initialPosition_au:
       x: -0.5026836336415426
@@ -68,7 +68,7 @@ MonoBehaviour:
   - name: Mars
     id: 4
     mass_solar_masses: 0.000003003
-    radius_km: 700000
+    radius_km: 33890
     color: {r: 1, g: 0.036969066, b: 0, a: 0}
     initialPosition_au:
       x: 1.367965713243239
@@ -81,7 +81,7 @@ MonoBehaviour:
   - name: Jupiter
     id: 5
     mass_solar_masses: 0.0009546
-    radius_km: 700000
+    radius_km: 69111
     color: {r: 1, g: 0.8933205, b: 0.64465404, a: 0}
     initialPosition_au:
       x: 3.903239781255121
@@ -94,7 +94,7 @@ MonoBehaviour:
   - name: Saturn
     id: 6
     mass_solar_masses: 0.000955
-    radius_km: 700000
+    radius_km: 58232
     color: {r: 1, g: 0.5347424, b: 0, a: 0}
     initialPosition_au:
       x: 6.315212173434571
@@ -107,7 +107,7 @@ MonoBehaviour:
   - name: Uranus
     id: 7
     mass_solar_masses: 0.00005
-    radius_km: 700000
+    radius_km: 25362
     color: {r: 0, g: 0.8685653, b: 1, a: 0}
     initialPosition_au:
       x: 14.47694301128681
@@ -120,7 +120,7 @@ MonoBehaviour:
   - name: Neptune
     id: 8
     mass_solar_masses: 0.0000515
-    radius_km: 700000
+    radius_km: 24622
     color: {r: 0, g: 0.27425385, b: 1, a: 0}
     initialPosition_au:
       x: 16.85527541047791
@@ -134,14 +134,14 @@ MonoBehaviour:
   - name: Ship1
     id: 1001
     mass_solar_masses: 0.0000000001
-    radius_km: 70000
+    radius_km: 3000
     color: {r: 1, g: 1, b: 0, a: 1}
     initialPosition_au:
       x: -0.5026836336415426
       y: 0.0002040834920536656
-      z: 1
+      z: 0.84
     initialVelocity_au_per_day:
       x: -0.01513015395735907
       y: -0.0000007728014273448114
-      z: -0.008734287768339349
+      z: -0.009
   bodyPrefab: {fileID: 0}
