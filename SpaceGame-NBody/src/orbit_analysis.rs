@@ -45,9 +45,9 @@ pub fn find_central_body(
     let mut shortest_period = f64::INFINITY;
     let mut central_body_id = None;
     
-    debug_log(&format!("find_central_body called with {} bodies", body_positions.len()));
-    debug_log(&format!("ship_position = ({:.6}, {:.6}, {:.6})", ship_position.x, ship_position.y, ship_position.z));
-    debug_log(&format!("ship_velocity = ({:.6}, {:.6}, {:.6})", ship_velocity.x, ship_velocity.y, ship_velocity.z));
+    // debug_log(&format!("find_central_body called with {} bodies", body_positions.len()));
+    // debug_log(&format!("ship_position = ({:.6}, {:.6}, {:.6})", ship_position.x, ship_position.y, ship_position.z));
+    // debug_log(&format!("ship_velocity = ({:.6}, {:.6}, {:.6})", ship_velocity.x, ship_velocity.y, ship_velocity.z));
     
     // Check each celestial body to find which gives the shortest osculating orbital period
     for i in 0..body_positions.len() {
@@ -55,11 +55,11 @@ pub fn find_central_body(
         let relative_position = ship_position - body_positions[i];
         let relative_velocity = ship_velocity - body_velocities[i];
         
-        debug_log(&format!("Body {} (ID={}): mass={:.6}, pos=({:.6}, {:.6}, {:.6})", 
-                 i, body_ids[i], body_masses[i], body_positions[i].x, body_positions[i].y, body_positions[i].z));
-        debug_log(&format!("Relative pos=({:.6}, {:.6}, {:.6}), vel=({:.6}, {:.6}, {:.6})", 
-                 relative_position.x, relative_position.y, relative_position.z,
-                 relative_velocity.x, relative_velocity.y, relative_velocity.z));
+        // debug_log(&format!("Body {} (ID={}): mass={:.6}, pos=({:.6}, {:.6}, {:.6})", 
+        //          i, body_ids[i], body_masses[i], body_positions[i].x, body_positions[i].y, body_positions[i].z));
+        // debug_log(&format!("Relative pos=({:.6}, {:.6}, {:.6}), vel=({:.6}, {:.6}, {:.6})", 
+        //          relative_position.x, relative_position.y, relative_position.z,
+        //          relative_velocity.x, relative_velocity.y, relative_velocity.z));
         
         // Calculate osculating orbital period using two-body mechanics
         if let Some(period) = calculate_osculating_period(
@@ -67,27 +67,27 @@ pub fn find_central_body(
             relative_velocity,
             body_masses[i]
         ) {
-            debug_log(&format!("Body {} has orbital period: {:.6}", body_ids[i], period));
+            // debug_log(&format!("Body {} has orbital period: {:.6}", body_ids[i], period));
             if period < shortest_period {
                 shortest_period = period;
                 central_body_id = Some(body_ids[i]);
-                debug_log(&format!("New shortest period: {:.6} for body {}", period, body_ids[i]));
+                // debug_log(&format!("New shortest period: {:.6} for body {}", period, body_ids[i]));
             }
         } else {
-            debug_log(&format!("Body {} has hyperbolic trajectory (no period)", body_ids[i]));
+            // debug_log(&format!("Body {} has hyperbolic trajectory (no period)", body_ids[i]));
         }
     }
     
     if let Some(id) = central_body_id {
-        debug_log(&format!("Selected central body: {} with period: {:.6}", id, shortest_period));
+        // debug_log(&format!("Selected central body: {} with period: {:.6}", id, shortest_period));
     } else {
-        debug_log("No elliptical orbits found - using distance-based fallback");
+        // debug_log("No elliptical orbits found - using distance-based fallback");
         // Fallback: find closest celestial body when all trajectories are hyperbolic
         central_body_id = find_closest_body(ship_position, body_positions, body_ids);
         if let Some(id) = central_body_id {
-            debug_log(&format!("Fallback selected closest body: {}", id));
+            // debug_log(&format!("Fallback selected closest body: {}", id));
         } else {
-            debug_log("No bodies available for fallback");
+            // debug_log("No bodies available for fallback");
         }
     }
     
@@ -109,11 +109,11 @@ pub fn calculate_osculating_period(position: DVec3, velocity: DVec3, primary_mas
     let r = position.length();
     let v_squared = velocity.length_squared();
     
-    debug_log(&format!("calculate_osculating_period: r={:.6}, v²={:.6}, mass={:.6}", r, v_squared, primary_mass));
+    // debug_log(&format!("calculate_osculating_period: r={:.6}, v²={:.6}, mass={:.6}", r, v_squared, primary_mass));
     
     // Avoid division by zero or very small distances
     if r < 1e-10 {
-        debug_log(&format!("Rejected: distance too small (r={:.6})", r));
+        // debug_log(&format!("Rejected: distance too small (r={:.6})", r));
         return None;
     }
     
@@ -121,28 +121,28 @@ pub fn calculate_osculating_period(position: DVec3, velocity: DVec3, primary_mas
     let mu = G * primary_mass;
     let specific_energy = v_squared / 2.0 - mu / r;
     
-    debug_log(&format!("mu={:.6}, specific_energy={:.6}", mu, specific_energy));
+    // debug_log(&format!("mu={:.6}, specific_energy={:.6}", mu, specific_energy));
     
     // For elliptical orbits, specific energy must be negative
     if specific_energy >= 0.0 {
-        debug_log(&format!("Rejected: hyperbolic trajectory (specific_energy={:.6} >= 0)", specific_energy));
+        // debug_log(&format!("Rejected: hyperbolic trajectory (specific_energy={:.6} >= 0)", specific_energy));
         // Hyperbolic or parabolic trajectory - no meaningful period
         return None;
     }
 
     let semi_major_axis = -mu / (2.0 * specific_energy);
     
-    debug_log(&format!("semi_major_axis={:.6}", semi_major_axis));
+    // debug_log(&format!("semi_major_axis={:.6}", semi_major_axis));
     
     // Semi-major axis must be positive for elliptical orbits
     if semi_major_axis <= 0.0 {
-        debug_log(&format!("Rejected: negative semi-major axis (a={:.6})", semi_major_axis));
+        // debug_log(&format!("Rejected: negative semi-major axis (a={:.6})", semi_major_axis));
         return None;
     }
 
     let period = 2.0 * std::f64::consts::PI * (semi_major_axis.powi(3) / mu).sqrt();
     
-    debug_log(&format!("Calculated period={:.6}", period));
+    // debug_log(&format!("Calculated period={:.6}", period));
     
     Some(period)
 }
@@ -169,7 +169,7 @@ fn find_closest_body(
         }
     }
     
-    debug_log(&format!("Closest body distance: {:.6} AU", shortest_distance));
+    // debug_log(&format!("Closest body distance: {:.6} AU", shortest_distance));
     closest_body_id
 }
 

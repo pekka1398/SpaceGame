@@ -42,11 +42,6 @@ public class ShipStatusUI : MonoBehaviour
     [Tooltip("Text to display ship name")]
     public Text shipNameText;
 
-    [Tooltip("Text to display current velocity magnitude")]
-    public Text velocityMagnitudeText;
-
-    [Tooltip("Text to display velocity components")]
-    public Text velocityComponentsText;
 
     [Tooltip("Text to display central body name")]
     public Text centralBodyText;
@@ -57,20 +52,6 @@ public class ShipStatusUI : MonoBehaviour
     [Tooltip("Text to display relative velocity to central body")]
     public Text relativeVelocityText;
 
-    [Tooltip("Text to display orbital speed")]
-    public Text orbitalSpeedText;
-
-    [Tooltip("Text to display altitude above central body")]
-    public Text altitudeText;
-
-    [Tooltip("Text to display estimated orbital period")]
-    public Text orbitalPeriodText;
-
-    [Tooltip("Text to display ship coordinates")]
-    public Text coordinatesText;
-
-    [Tooltip("Text to display current simulation time")]
-    public Text simulationTimeText;
 
     [Header("Update Settings")]
     [Tooltip("How often to update the display (seconds)")]
@@ -82,7 +63,7 @@ public class ShipStatusUI : MonoBehaviour
     [Header("UI Scaling")]
     [Tooltip("Font size for all text elements")]
     [Range(10, 50)]
-    public int fontSize = 16;
+    public int fontSize = 24;
 
     [Tooltip("Scale factor for the entire UI panel")]
     [Range(0.5f, 3.0f)]
@@ -131,7 +112,7 @@ public class ShipStatusUI : MonoBehaviour
         simulationManager = FindFirstObjectByType<SimulationManager>();
         if (simulationManager == null)
         {
-            Debug.LogError("ShipStatusUI: SimulationManager not found in scene!");
+            // Debug.LogError("ShipStatusUI: SimulationManager not found in scene!");
             return;
         }
 
@@ -196,7 +177,7 @@ public class ShipStatusUI : MonoBehaviour
             return;
         }
 
-        Debug.Log($"DEBUG: UpdateDisplay for ship {selectedShipId}");
+        // Debug.Log($"DEBUG: UpdateDisplay for ship {selectedShipId}");
 
         // Check if the selected ship exists
         if (SimulationManager.data?.ships != null)
@@ -210,7 +191,7 @@ public class ShipStatusUI : MonoBehaviour
             }
             else
             {
-                Debug.Log($"DEBUG: Ship {selectedShipId} found: {ship.name}");
+                // Debug.Log($"DEBUG: Ship {selectedShipId} found: {ship.name}");
             }
         }
         else
@@ -220,10 +201,8 @@ public class ShipStatusUI : MonoBehaviour
         }
 
         double currentTime = simulationManager.current_gametime_by_sim_time;
-        Debug.Log($"DEBUG: Current simulation time: {currentTime:F6}");
+        // Debug.Log($"DEBUG: Current simulation time: {currentTime:F6}");
         
-        // Update simulation time display
-        UpdateSimulationTimeDisplay(currentTime);
 
         // Get ship data
         if (!GetShipStateAtTime(selectedShipId, currentTime, out ShipState shipState))
@@ -235,10 +214,7 @@ public class ShipStatusUI : MonoBehaviour
 
         // Update all UI elements
         UpdateShipNameDisplay();
-        UpdateVelocityDisplay(shipState);
         UpdateCentralBodyDisplay(shipState, currentTime);
-        UpdateCoordinatesDisplay(shipState);
-        UpdateOrbitalDisplay(shipState);
     }
 
     struct ShipState
@@ -256,7 +232,7 @@ public class ShipStatusUI : MonoBehaviour
     {
         state = new ShipState();
 
-        Debug.Log($"DEBUG: GetShipStateAtTime called for ship {shipId} at time {time:F6}");
+        // Debug.Log($"DEBUG: GetShipStateAtTime called for ship {shipId} at time {time:F6}");
 
         if (simulationManager?.SimulationPtr == IntPtr.Zero) 
         {
@@ -264,7 +240,7 @@ public class ShipStatusUI : MonoBehaviour
             return false;
         }
 
-        Debug.Log($"DEBUG: SimulationPtr is valid: {simulationManager.SimulationPtr}");
+        // Debug.Log($"DEBUG: SimulationPtr is valid: {simulationManager.SimulationPtr}");
 
         // Get ship position and velocity
         FfiVec3 position, velocity;
@@ -276,7 +252,7 @@ public class ShipStatusUI : MonoBehaviour
             out velocity
         );
 
-        Debug.Log($"DEBUG: ship position/velocity result: {result}");
+        // Debug.Log($"DEBUG: ship position/velocity result: {result}");
 
         if (result == 0) 
         {
@@ -287,13 +263,13 @@ public class ShipStatusUI : MonoBehaviour
         state.position = new Vector3d(position.x, position.y, position.z);
         state.velocity = new Vector3d(velocity.x, velocity.y, velocity.z);
         
-        Debug.Log($"DEBUG: Ship position: ({state.position.x:F6}, {state.position.y:F6}, {state.position.z:F6})");
-        Debug.Log($"DEBUG: Ship velocity: ({state.velocity.x:F6}, {state.velocity.y:F6}, {state.velocity.z:F6})");
+        // Debug.Log($"DEBUG: Ship position: ({state.position.x:F6}, {state.position.y:F6}, {state.position.z:F6})");
+        // Debug.Log($"DEBUG: Ship velocity: ({state.velocity.x:F6}, {state.velocity.y:F6}, {state.velocity.z:F6})");
 
         // Get central body information
-        Debug.Log($"DEBUG: Calling GetCentralBodyForShip for ship {shipId} at time {time:F6}");
+        // Debug.Log($"DEBUG: Calling GetCentralBodyForShip for ship {shipId} at time {time:F6}");
         state.centralBodyId = SimulationManager.GetCentralBodyForShip(shipId, time);
-        Debug.Log($"DEBUG: GetCentralBodyForShip returned: {state.centralBodyId}");
+        // Debug.Log($"DEBUG: GetCentralBodyForShip returned: {state.centralBodyId}");
         
         if (state.centralBodyId >= 0)  // Valid body ID (including Sun with ID=0)
         {
@@ -377,23 +353,6 @@ public class ShipStatusUI : MonoBehaviour
         return true;
     }
 
-    void UpdateSimulationTimeDisplay(double currentTime)
-    {
-        if (simulationTimeText != null)
-        {
-            double timeInDays = currentTime / SIM_TIME_UNITS_PER_DAY;
-            double timeInYears = currentTime / SIM_TIME_UNITS_PER_YEAR;
-            
-            if (timeInYears > 1.0)
-            {
-                simulationTimeText.text = $"Time: {timeInYears:F2} years";
-            }
-            else
-            {
-                simulationTimeText.text = $"Time: {timeInDays:F1} days";
-            }
-        }
-    }
 
     void UpdateShipNameDisplay()
     {
@@ -411,22 +370,6 @@ public class ShipStatusUI : MonoBehaviour
         }
     }
 
-    void UpdateVelocityDisplay(ShipState shipState)
-    {
-        double velocityMagnitude = shipState.velocity.magnitude;
-        
-        if (velocityMagnitudeText != null)
-        {
-            // Convert from AU/sim_time to km/s for display
-            double velocityKmPerS = velocityMagnitude * KM_PER_AU / (SIM_TIME_UNITS_PER_DAY * 86400.0);
-            velocityMagnitudeText.text = $"Speed: {velocityKmPerS:F2} km/s";
-        }
-
-        if (velocityComponentsText != null)
-        {
-            velocityComponentsText.text = $"Velocity: ({shipState.velocity.x:F6}, {shipState.velocity.y:F6}, {shipState.velocity.z:F6}) AU/day";
-        }
-    }
 
     void UpdateCentralBodyDisplay(ShipState shipState, double currentTime)
     {
@@ -454,41 +397,6 @@ public class ShipStatusUI : MonoBehaviour
                 relativeVelocityText.text = $"Relative Speed: {relativeSpeedKmPerS:F2} km/s";
             }
 
-            if (orbitalSpeedText != null)
-            {
-                // Calculate orbital velocity magnitude relative to central body
-                orbitalSpeedText.text = $"Orbital Speed: {relativeSpeedKmPerS:F2} km/s";
-            }
-
-            if (altitudeText != null)
-            {
-                // For now, altitude = distance (we don't have body radius data easily accessible)
-                altitudeText.text = $"Altitude: {distance:F4} AU";
-            }
-
-            // Calculate orbital period estimate
-            if (orbitalPeriodText != null)
-            {
-                double period = CalculateOrbitalPeriod(relativePosition, relativeVelocity, shipState.centralBodyMass);
-                if (period > 0)
-                {
-                    double periodInDays = period / SIM_TIME_UNITS_PER_DAY;
-                    double periodInYears = period / SIM_TIME_UNITS_PER_YEAR;
-                    
-                    if (periodInYears > 1.0)
-                    {
-                        orbitalPeriodText.text = $"Period: {periodInYears:F2} years";
-                    }
-                    else
-                    {
-                        orbitalPeriodText.text = $"Period: {periodInDays:F1} days";
-                    }
-                }
-                else
-                {
-                    orbitalPeriodText.text = "Period: Hyperbolic";
-                }
-            }
         }
         else
         {
@@ -497,28 +405,9 @@ public class ShipStatusUI : MonoBehaviour
                 distanceToCentralBodyText.text = "Distance: N/A";
             if (relativeVelocityText != null)
                 relativeVelocityText.text = "Relative Speed: N/A";
-            if (orbitalSpeedText != null)
-                orbitalSpeedText.text = "Orbital Speed: N/A";
-            if (altitudeText != null)
-                altitudeText.text = "Altitude: N/A";
-            if (orbitalPeriodText != null)
-                orbitalPeriodText.text = "Period: N/A";
         }
     }
 
-    void UpdateCoordinatesDisplay(ShipState shipState)
-    {
-        if (coordinatesText != null)
-        {
-            coordinatesText.text = $"Position: ({shipState.position.x:F4}, {shipState.position.y:F4}, {shipState.position.z:F4}) AU";
-        }
-    }
-
-    void UpdateOrbitalDisplay(ShipState shipState)
-    {
-        // Additional orbital information could go here
-        // Such as apoapsis, periapsis, inclination, etc.
-    }
 
     double CalculateOrbitalPeriod(Vector3d position, Vector3d velocity, double primaryMass)
     {
@@ -543,11 +432,8 @@ public class ShipStatusUI : MonoBehaviour
     void DisplayErrorState()
     {
         if (shipNameText != null) shipNameText.text = "Ship: Error";
-        if (velocityMagnitudeText != null) velocityMagnitudeText.text = "Speed: N/A";
-        if (velocityComponentsText != null) velocityComponentsText.text = "Velocity: N/A";
         if (centralBodyText != null) centralBodyText.text = "Primary: N/A";
         if (distanceToCentralBodyText != null) distanceToCentralBodyText.text = "Distance: N/A";
-        if (coordinatesText != null) coordinatesText.text = "Position: N/A";
     }
 
     /// <summary>
@@ -557,10 +443,7 @@ public class ShipStatusUI : MonoBehaviour
     {
         // Apply font size to all text elements
         Text[] allTextElements = {
-            shipNameText, velocityMagnitudeText, velocityComponentsText,
-            centralBodyText, distanceToCentralBodyText, relativeVelocityText,
-            orbitalSpeedText, altitudeText, orbitalPeriodText,
-            coordinatesText, simulationTimeText
+            shipNameText, centralBodyText, distanceToCentralBodyText, relativeVelocityText
         };
 
         foreach (var textElement in allTextElements)
@@ -578,7 +461,7 @@ public class ShipStatusUI : MonoBehaviour
             panelTransform.localScale = Vector3.one * uiScale;
         }
 
-        Debug.Log($"Applied UI scaling: Font size = {fontSize}, UI scale = {uiScale}");
+        // Debug.Log($"Applied UI scaling: Font size = {fontSize}, UI scale = {uiScale}");
     }
 
     /// <summary>

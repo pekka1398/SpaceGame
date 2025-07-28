@@ -1091,36 +1091,16 @@ pub unsafe extern "C" fn simulation_get_central_body(
     ship_id: u64,
     t: f64,
 ) -> u64 {
-    // Add debug logging to file
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open("/mnt/host/d/sungw/桌面/SpaceGame/SpaceGame-Unity/rust_debug.log")
-    {
-        let _ = writeln!(file, "[FFI] simulation_get_central_body called: ship_id={}, t={:.6}", ship_id, t);
-    }
-    
+
     if sim_ptr.is_null() {
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open("/mnt/host/d/sungw/桌面/SpaceGame/SpaceGame-Unity/rust_debug.log")
-        {
-            let _ = writeln!(file, "[FFI] ERROR: sim_ptr is null");
-        }
+
         return 0;
     }
     
     let sim = match unsafe { sim_ptr.as_ref() } {
         Some(s) => s,
         None => {
-            if let Ok(mut file) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open("/mnt/host/d/sungw/桌面/SpaceGame/SpaceGame-Unity/rust_debug.log")
-            {
-                let _ = writeln!(file, "[FFI] ERROR: Invalid simulation pointer");
-            }
+   
             return 0;
         }
     };
@@ -1131,33 +1111,15 @@ pub unsafe extern "C" fn simulation_get_central_body(
     
     match result {
         Ok(Some(body_id)) => {
-            if let Ok(mut file) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open("/mnt/host/d/sungw/桌面/SpaceGame/SpaceGame-Unity/rust_debug.log")
-            {
-                let _ = writeln!(file, "[FFI] SUCCESS: Found central body {}", body_id);
-            }
+   
             body_id
         },
         Ok(None) => {
-            if let Ok(mut file) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open("/mnt/host/d/sungw/桌面/SpaceGame/SpaceGame-Unity/rust_debug.log")
-            {
-                let _ = writeln!(file, "[FFI] No central body found (ship not found, time not available, or all hyperbolic)");
-            }
+      
             u64::MAX  // Use max value instead of 0 to avoid confusion with valid ID 0
         },
         Err(_) => {
-            if let Ok(mut file) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open("/mnt/host/d/sungw/桌面/SpaceGame/SpaceGame-Unity/rust_debug.log")
-            {
-                let _ = writeln!(file, "[FFI] ERROR: Panic occurred during central body calculation");
-            }
+      
             u64::MAX  // Use max value for errors too
         }
     }

@@ -393,8 +393,8 @@ public class UIManager : MonoBehaviour
         shipStatusUI = shipStatusGO.AddComponent<ShipStatusUI>();
 
         // Set up the panel layout
-        panelRect.anchorMin = new Vector2(0.02f, 0.5f); // Left side, vertically centered
-        panelRect.anchorMax = new Vector2(0.35f, 0.98f); // Takes up left third of screen
+        panelRect.anchorMin = new Vector2(0.02f, 0.02f); // Left-bottom corner
+        panelRect.anchorMax = new Vector2(0.35f, 0.5f); // Takes up left third of screen, bottom half
         panelRect.offsetMin = Vector2.zero;
         panelRect.offsetMax = Vector2.zero;
 
@@ -443,13 +443,6 @@ public class UIManager : MonoBehaviour
     {
         // Create all the text displays for ship information
         shipStatusUI.shipNameText = CreateStatusText(parent, "Ship: Loading...");
-        shipStatusUI.simulationTimeText = CreateStatusText(parent, "Time: 0.00 days");
-        
-        // Add separator
-        CreateStatusText(parent, "─── STATUS ───");
-        
-        shipStatusUI.velocityMagnitudeText = CreateStatusText(parent, "Speed: 0.00 km/s");
-        shipStatusUI.velocityComponentsText = CreateStatusText(parent, "Velocity: (0.000, 0.000, 0.000) AU/day");
         
         // Add separator
         CreateStatusText(parent, "─── ORBIT ───");
@@ -457,14 +450,6 @@ public class UIManager : MonoBehaviour
         shipStatusUI.centralBodyText = CreateStatusText(parent, "Primary: None");
         shipStatusUI.distanceToCentralBodyText = CreateStatusText(parent, "Distance: N/A");
         shipStatusUI.relativeVelocityText = CreateStatusText(parent, "Relative Speed: N/A");
-        shipStatusUI.orbitalSpeedText = CreateStatusText(parent, "Orbital Speed: N/A");
-        shipStatusUI.altitudeText = CreateStatusText(parent, "Altitude: N/A");
-        shipStatusUI.orbitalPeriodText = CreateStatusText(parent, "Period: N/A");
-        
-        // Add separator
-        CreateStatusText(parent, "─── POSITION ───");
-        
-        shipStatusUI.coordinatesText = CreateStatusText(parent, "Position: (0.0000, 0.0000, 0.0000) AU");
     }
 
     Text CreateStatusText(GameObject parent, string initialText)
@@ -479,7 +464,7 @@ public class UIManager : MonoBehaviour
         Text textComp = textGO.AddComponent<Text>();
         textComp.text = initialText;
         textComp.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        textComp.fontSize = 12;
+        textComp.fontSize = 16;
         textComp.color = Color.white;
         textComp.alignment = TextAnchor.MiddleLeft;
 

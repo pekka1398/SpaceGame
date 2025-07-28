@@ -643,13 +643,11 @@ this is a prototype star map function for a space game.  the script will create 
 
 
 # to do list:
-軌道分析 pe ap an dn 離心率 軌道速度 高度等等
-調參數 優化體驗
 
 發布 demo1
 
 
-進階星圖功能 參照系變換 異步 多執行緒 更好的多體算法等 還有更好的ui 太陽或中心恆星ui指標
+進階星圖功能 參照系變換 異步 多執行緒 更好的多體算法等 還有更好的ui 太陽或中心恆星ui指標 軌道分析 pe ap an dn 離心率 軌道速度 高度等等
 
 or 開始開發實際的遊戲場景 飛船地形 人物控制等
 

@@ -197,11 +197,12 @@ public class SimulationManager : MonoBehaviour
         }
         init_manager();
         create_sim();
-        init_components();
+        
     }
 
     void Start()
     {
+        init_components();
 
     }
 
@@ -237,7 +238,54 @@ public class SimulationManager : MonoBehaviour
         simulation_prolong_all_trajectory(simulationPtr, furthest_predict_time_by_sim_time);
 
         // 5. Update all components with current data
-        UpdateComponents();
+        // Convert celestial body positions from FFI data
+        Vector3d[] bodyPositions = new Vector3d[positions_from_ffi.Length];
+        for (int i = 0; i < positions_from_ffi.Length; i++)
+        {
+            bodyPositions[i] = new Vector3d(
+                positions_from_ffi[i].x,
+                positions_from_ffi[i].y,
+                positions_from_ffi[i].z
+            );
+        }
+
+        // Convert ship positions from FFI data
+        Vector3d[] shipPositions = new Vector3d[ship_positions_from_ffi.Length];
+        for (int i = 0; i < ship_positions_from_ffi.Length; i++)
+        {
+            shipPositions[i] = new Vector3d(
+                ship_positions_from_ffi[i].x,
+                ship_positions_from_ffi[i].y,
+                ship_positions_from_ffi[i].z
+            );
+        }
+
+        // Update Motion and Icon components for all objects
+        int bodyIndex = 0;
+        int shipIndex = 0;
+
+        foreach (var kvp in objMap)
+        {
+            long objectId = kvp.Key;
+            GameObject obj = kvp.Value;
+
+            var motion = obj.GetComponent<Motion>();
+            if (motion != null)
+            {
+                // Use appropriate position array based on object type
+                if (data.HasBody(objectId) && bodyIndex < bodyPositions.Length)
+                {
+                    motion.update_motion(bodyPositions[bodyIndex]);
+                    bodyIndex++;
+                }
+                else if (data.HasShip(objectId) && shipIndex < shipPositions.Length)
+                {
+                    motion.update_motion(shipPositions[shipIndex]);
+                    shipIndex++;
+                }
+            }
+
+        }
 
         // Test key - press 'T' to test delta-V system
         if (Input.GetKeyDown(KeyCode.T))
@@ -248,7 +296,29 @@ public class SimulationManager : MonoBehaviour
 
     void LateUpdate()
     {
+        foreach (var kvp in objMap)
+        {
+            long objectId = kvp.Key;
+            GameObject obj = kvp.Value;
 
+            var icon = obj.GetComponent<Icon>();
+            if (icon != null)
+            {
+                // Icon needs camera and canvas - get from UIManager
+                Camera mainCamera = Camera.main;
+                Canvas mainCanvas = UIManager.Instance?.mainUICanvas;
+                if (mainCamera != null && mainCanvas != null)
+                {
+                    icon.UpdateIcon(mainCamera, mainCanvas);
+                }
+            }
+
+            var orbit = obj.GetComponent<Orbit>();
+            if (orbit != null)
+            {
+                orbit.update_orbit(current_gametime_by_sim_time, simulationPtr);
+            }
+        }
     }
 
 
@@ -443,71 +513,7 @@ public class SimulationManager : MonoBehaviour
 
     void UpdateComponents()
     {
-        // Convert celestial body positions from FFI data
-        Vector3d[] bodyPositions = new Vector3d[positions_from_ffi.Length];
-        for (int i = 0; i < positions_from_ffi.Length; i++)
-        {
-            bodyPositions[i] = new Vector3d(
-                positions_from_ffi[i].x,
-                positions_from_ffi[i].y,
-                positions_from_ffi[i].z
-            );
-        }
-
-        // Convert ship positions from FFI data
-        Vector3d[] shipPositions = new Vector3d[ship_positions_from_ffi.Length];
-        for (int i = 0; i < ship_positions_from_ffi.Length; i++)
-        {
-            shipPositions[i] = new Vector3d(
-                ship_positions_from_ffi[i].x,
-                ship_positions_from_ffi[i].y,
-                ship_positions_from_ffi[i].z
-            );
-        }
-
-        // Update Motion and Icon components for all objects
-        int bodyIndex = 0;
-        int shipIndex = 0;
-
-        foreach (var kvp in objMap)
-        {
-            long objectId = kvp.Key;
-            GameObject obj = kvp.Value;
-
-            var motion = obj.GetComponent<Motion>();
-            if (motion != null)
-            {
-                // Use appropriate position array based on object type
-                if (data.HasBody(objectId) && bodyIndex < bodyPositions.Length)
-                {
-                    motion.update_motion(bodyPositions[bodyIndex]);
-                    bodyIndex++;
-                }
-                else if (data.HasShip(objectId) && shipIndex < shipPositions.Length)
-                {
-                    motion.update_motion(shipPositions[shipIndex]);
-                    shipIndex++;
-                }
-            }
-
-            var icon = obj.GetComponent<Icon>();
-            if (icon != null)
-            {
-                // Icon needs camera and canvas - get from UIManager
-                Camera mainCamera = Camera.main;
-                Canvas mainCanvas = UIManager.Instance?.mainUICanvas;
-                if (mainCamera != null && mainCanvas != null)
-                {
-                    icon.UpdateIcon(mainCamera, mainCanvas);
-                }
-            }
-
-            var orbit = obj.GetComponent<Orbit>();
-            if (orbit != null)
-            {
-                orbit.update_orbit(current_gametime_by_sim_time, simulationPtr);
-            }
-        }
+     
     }
 
     #region Maneuver System
@@ -646,24 +652,24 @@ public class SimulationManager : MonoBehaviour
         }
 
         long testShipId = data.ships[0].id;
-        Debug.Log($"Testing delta-V system with ship ID: {testShipId}");
+        // Debug.Log($"Testing delta-V system with ship ID: {testShipId}");
 
         // Test 1: Preview a small prograde burn in the near future
         double currentTime = Instance.current_gametime_by_sim_time;
         double futureTime = currentTime + 1.0; // Try just 1 sim_time unit in the future
         Vector3d testDeltaV = new Vector3d(0.01, 0.0, 0.0); // Small prograde burn in AU/day
         
-        Debug.Log($"Current sim time: {currentTime:F3}");
-        Debug.Log($"Trying preview at time: {futureTime:F3}");
-        Debug.Log($"Furthest predicted time: {Instance.furthest_predict_time_by_sim_time:F3}");
+        // Debug.Log($"Current sim time: {currentTime:F3}");
+        // Debug.Log($"Trying preview at time: {futureTime:F3}");
+        // Debug.Log($"Furthest predicted time: {Instance.furthest_predict_time_by_sim_time:F3}");
         
         Vector3[] predictedTrajectory = PreviewShipManeuver(testShipId, futureTime, testDeltaV);
         
         if (predictedTrajectory != null)
         {
-            Debug.Log($"Preview successful: Got {predictedTrajectory.Length} trajectory points");
-            Debug.Log($"First predicted position: {predictedTrajectory[0]}");
-            Debug.Log($"Last predicted position: {predictedTrajectory[predictedTrajectory.Length - 1]}");
+            // Debug.Log($"Preview successful: Got {predictedTrajectory.Length} trajectory points");
+            // Debug.Log($"First predicted position: {predictedTrajectory[0]}");
+            // Debug.Log($"Last predicted position: {predictedTrajectory[predictedTrajectory.Length - 1]}");
         }
         else
         {
@@ -676,7 +682,7 @@ public class SimulationManager : MonoBehaviour
 
         if (executeSuccess)
         {
-            Debug.Log("Real-time maneuver executed successfully");
+            // Debug.Log("Real-time maneuver executed successfully");
         }
         else
         {
@@ -693,7 +699,7 @@ public class SimulationManager : MonoBehaviour
     /// <returns>ID of the central body, or 0 if no central body found or error occurred</returns>
     public static long GetCentralBodyForShip(long shipId, double timeSimTime)
     {
-        Debug.Log($"DEBUG: GetCentralBodyForShip called for ship {shipId} at time {timeSimTime:F6}");
+        // Debug.Log($"DEBUG: GetCentralBodyForShip called for ship {shipId} at time {timeSimTime:F6}");
         
         if (Instance?.simulationPtr == IntPtr.Zero) 
         {
@@ -701,7 +707,7 @@ public class SimulationManager : MonoBehaviour
             return -1;  // Use -1 for C# errors
         }
 
-        Debug.Log($"DEBUG: Calling FFI simulation_get_central_body with ptr={Instance.simulationPtr}, ship={shipId}, time={timeSimTime:F6}");
+        // Debug.Log($"DEBUG: Calling FFI simulation_get_central_body with ptr={Instance.simulationPtr}, ship={shipId}, time={timeSimTime:F6}");
 
         ulong result = simulation_get_central_body(
             Instance.simulationPtr,
@@ -709,7 +715,7 @@ public class SimulationManager : MonoBehaviour
             timeSimTime
         );
 
-        Debug.Log($"DEBUG: FFI simulation_get_central_body returned: {result}");
+        // Debug.Log($"DEBUG: FFI simulation_get_central_body returned: {result}");
 
         // Convert u64::MAX (Rust error) to -1 (C# error)
         if (result == ulong.MaxValue)
