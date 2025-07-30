@@ -12,8 +12,6 @@ public class SimulationManager : MonoBehaviour
 
     public static SimulationData data { get; private set; }
     public static SimulationSettings settings { get; private set; }
-    public PlanetGenerator planetGenerator;
-
     #region Unit 
     private const double SIM_TIME_UNITS_PER_YEAR = 2.0 * Math.PI;
     private const double SIM_TIME_UNITS_PER_DAY = SIM_TIME_UNITS_PER_YEAR / 365.25;
@@ -129,7 +127,7 @@ public class SimulationManager : MonoBehaviour
     /// </summary>
     public IntPtr SimulationPtr => simulationPtr;
 
-    public Dictionary<long, GameObject> objMap = new Dictionary<long, GameObject>();
+    // objMap moved to visual managers - SimulationManager only handles data
 
     private FfiVec3[] positions_from_ffi;
     private FfiVec3[] ship_positions_from_ffi;
@@ -147,25 +145,7 @@ public class SimulationManager : MonoBehaviour
     private float pastTrailLength = 10000000f;
     private float futureTrailLength = 10000000f;
 
-    public static GameObject GetObjectById(long id)
-    {
-        if (Instance?.objMap?.ContainsKey(id) == true)
-        {
-            return Instance.objMap[id];
-        }
-        return null;
-    }
-    public static long GetIdByObject(GameObject obj)
-    {
-        foreach (var kvp in Instance.objMap)
-        {
-            if (kvp.Value == obj)
-            {
-                return kvp.Key;
-            }
-        }
-        return -1;
-    }
+    // GameObject lookup methods moved to visual managers
     public static float TimeScale
     {
         get => Instance?.timeScale ?? 1.0f;
@@ -188,12 +168,16 @@ public class SimulationManager : MonoBehaviour
         if (Instance == null)
         {
             Instance = this;
+            DontDestroyOnLoad(gameObject);
             data = simulationData;
             settings = simulationSettings;
+            Debug.Log("SimulationManager initialized and set to persist across scenes");
         }
         else
         {
+            Debug.Log("SimulationManager already exists, destroying duplicate");
             Destroy(gameObject);
+            return;
         }
         init_manager();
         create_sim();
@@ -202,8 +186,7 @@ public class SimulationManager : MonoBehaviour
 
     void Start()
     {
-        init_components();
-
+        // Visual initialization moved to scene-specific managers
     }
 
     void FixedUpdate()
@@ -237,55 +220,8 @@ public class SimulationManager : MonoBehaviour
         furthest_predict_time_by_sim_time = current_gametime_by_sim_time + prolong_day_count * settings.dt_by_sim_time;
         simulation_prolong_all_trajectory(simulationPtr, furthest_predict_time_by_sim_time);
 
-        // 5. Update all components with current data
-        // Convert celestial body positions from FFI data
-        Vector3d[] bodyPositions = new Vector3d[positions_from_ffi.Length];
-        for (int i = 0; i < positions_from_ffi.Length; i++)
-        {
-            bodyPositions[i] = new Vector3d(
-                positions_from_ffi[i].x,
-                positions_from_ffi[i].y,
-                positions_from_ffi[i].z
-            );
-        }
-
-        // Convert ship positions from FFI data
-        Vector3d[] shipPositions = new Vector3d[ship_positions_from_ffi.Length];
-        for (int i = 0; i < ship_positions_from_ffi.Length; i++)
-        {
-            shipPositions[i] = new Vector3d(
-                ship_positions_from_ffi[i].x,
-                ship_positions_from_ffi[i].y,
-                ship_positions_from_ffi[i].z
-            );
-        }
-
-        // Update Motion and Icon components for all objects
-        int bodyIndex = 0;
-        int shipIndex = 0;
-
-        foreach (var kvp in objMap)
-        {
-            long objectId = kvp.Key;
-            GameObject obj = kvp.Value;
-
-            var motion = obj.GetComponent<Motion>();
-            if (motion != null)
-            {
-                // Use appropriate position array based on object type
-                if (data.HasBody(objectId) && bodyIndex < bodyPositions.Length)
-                {
-                    motion.update_motion(bodyPositions[bodyIndex]);
-                    bodyIndex++;
-                }
-                else if (data.HasShip(objectId) && shipIndex < shipPositions.Length)
-                {
-                    motion.update_motion(shipPositions[shipIndex]);
-                    shipIndex++;
-                }
-            }
-
-        }
+        // 5. Broadcast position data to visual managers
+        BroadcastPositionUpdate();
 
         // Test key - press 'T' to test delta-V system
         if (Input.GetKeyDown(KeyCode.T))
@@ -296,29 +232,8 @@ public class SimulationManager : MonoBehaviour
 
     void LateUpdate()
     {
-        foreach (var kvp in objMap)
-        {
-            long objectId = kvp.Key;
-            GameObject obj = kvp.Value;
-
-            var icon = obj.GetComponent<Icon>();
-            if (icon != null)
-            {
-                // Icon needs camera and canvas - get from UIManager
-                Camera mainCamera = Camera.main;
-                Canvas mainCanvas = UIManager.Instance?.mainUICanvas;
-                if (mainCamera != null && mainCanvas != null)
-                {
-                    icon.UpdateIcon(mainCamera, mainCanvas);
-                }
-            }
-
-            var orbit = obj.GetComponent<Orbit>();
-            if (orbit != null)
-            {
-                orbit.update_orbit(current_gametime_by_sim_time, simulationPtr);
-            }
-        }
+        // Visual updates handled by scene-specific managers
+        BroadcastLateUpdate();
     }
 
 
@@ -336,68 +251,55 @@ public class SimulationManager : MonoBehaviour
     }
     #endregion
 
+    // Visual object creation methods removed - handled by scene-specific managers
+    
+    private void BroadcastPositionUpdate()
+    {
+        if (OnPositionUpdate != null)
+        {
+            // Convert FFI data to usable format
+            Vector3d[] bodyPositions = new Vector3d[positions_from_ffi.Length];
+            for (int i = 0; i < positions_from_ffi.Length; i++)
+            {
+                bodyPositions[i] = new Vector3d(
+                    positions_from_ffi[i].x,
+                    positions_from_ffi[i].y,
+                    positions_from_ffi[i].z
+                );
+            }
+
+            Vector3d[] shipPositions = new Vector3d[ship_positions_from_ffi.Length];
+            for (int i = 0; i < ship_positions_from_ffi.Length; i++)
+            {
+                shipPositions[i] = new Vector3d(
+                    ship_positions_from_ffi[i].x,
+                    ship_positions_from_ffi[i].y,
+                    ship_positions_from_ffi[i].z
+                );
+            }
+
+            OnPositionUpdate.Invoke(bodyPositions, shipPositions);
+        }
+    }
+
+    private void BroadcastLateUpdate()
+    {
+        OnLateUpdate?.Invoke(current_gametime_by_sim_time, simulationPtr);
+    }
+
+    // Events for visual managers to subscribe to
+    public static event System.Action<Vector3d[], Vector3d[]> OnPositionUpdate;
+    public static event System.Action<double, System.IntPtr> OnLateUpdate;
+
     void init_manager()
     {
-        // Initialize FFI arrays
+        // Initialize FFI arrays only - no visual objects
         positions_from_ffi = new FfiVec3[data.bodies.Count + data.ships.Count];
         ship_positions_from_ffi = new FfiVec3[data.ships.Count];
         ship_velocities_from_ffi = new FfiVec3[data.ships.Count];
         ship_ids_from_ffi = new ulong[data.ships.Count];
-        // Get planet generator component if not assigned
-
-        if (planetGenerator == null)
-        {
-            planetGenerator = GetComponent<PlanetGenerator>();
-        }
-
-        int bodyIndex = 0;
-        foreach (var bodyData in data.bodies)
-        {
-            long bodyId = bodyData.id;
-            if (!objMap.ContainsKey(bodyId))
-            {
-                GameObject bodyObject;
-                if (planetGenerator != null)
-                {
-                    bodyObject = planetGenerator.CreatePlanet(bodyData, bodyIndex, settings.worldScale, settings.visualRadiusScale);
-                }
-                else
-                {
-                    // Fallback to primitive if no generator is set
-                    Debug.LogWarning("No PlanetGenerator set, using primitive sphere for body.");
-                    bodyObject = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                    var renderer = bodyObject.GetComponent<Renderer>();
-                    if (renderer != null)
-                    {
-                        renderer.material.color = bodyData.color;
-                    }
-                }
-                bodyObject.AddComponent<Motion>();
-                bodyObject.AddComponent<Icon>();
-                bodyObject.AddComponent<Orbit>();
-                bodyObject.transform.SetParent(this.transform);
-                bodyObject.name = $"{bodyData.name} (ID: {bodyId})";
-
-                objMap[bodyId] = bodyObject;
-            }
-            bodyIndex++;
-        }
-        foreach (var shipData in data.ships)
-        {
-            long shipId = shipData.id;
-            if (!objMap.ContainsKey(shipId))
-            {
-                // simple sphere for now, future add model support
-                GameObject shipObject = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                shipObject.AddComponent<Motion>();
-                shipObject.AddComponent<Icon>();
-                shipObject.AddComponent<Orbit>();
-                shipObject.transform.SetParent(this.transform);
-                shipObject.name = $"{shipData.name} (ID: {shipId})";
-
-                objMap[shipId] = shipObject;
-            }
-        }
+        
+        Debug.Log($"SimulationManager initialized with {data.bodies.Count} bodies and {data.ships.Count} ships");
     }
 
     void create_sim()
@@ -472,33 +374,7 @@ public class SimulationManager : MonoBehaviour
     }
 
 
-    void init_components()
-    {
-        foreach (var b in objMap)
-        {
-            var motion = b.Value.GetComponent<Motion>();
-            if (motion != null)
-            {
-                motion.init_motion(b.Key);
-            }
-
-            var icon = b.Value.GetComponent<Icon>();
-            if (icon != null)
-            {
-                icon.init_icon(b.Key);
-            }
-
-            var orbit = b.Value.GetComponent<Orbit>();
-            if (orbit != null)
-            {
-                orbit.init_orbit(b.Key, current_gametime_by_sim_time, simulationPtr,
-                    b.Key < 1000 ? settings.bodyPastColor : settings.shipPastColor,
-                    b.Key < 1000 ? settings.bodyFutureColor : settings.shipFutureColor,
-                    settings.pastTrailMaterial,
-                    settings.futureTrailMaterial);
-            }
-        }
-    }
+    // Component initialization moved to visual managers
 
     private void CleanupSimulation()
     {
@@ -511,10 +387,7 @@ public class SimulationManager : MonoBehaviour
     }
 
 
-    void UpdateComponents()
-    {
-     
-    }
+    // Visual component updates handled by scene managers
 
     #region Maneuver System
     /// <summary>
@@ -738,5 +611,115 @@ public class SimulationManager : MonoBehaviour
         if (Instance == null) return 0;
         return GetCentralBodyForShip(shipId, Instance.current_gametime_by_sim_time);
     }
+    #endregion
+
+    #region API for Visual Managers
+    
+    /// <summary>
+    /// Get current positions for all celestial bodies
+    /// Visual managers can use this to update their GameObjects
+    /// </summary>
+    public static Vector3d[] GetCurrentBodyPositions()
+    {
+        if (Instance?.positions_from_ffi == null) return new Vector3d[0];
+        
+        Vector3d[] bodyPositions = new Vector3d[Instance.positions_from_ffi.Length];
+        for (int i = 0; i < Instance.positions_from_ffi.Length; i++)
+        {
+            bodyPositions[i] = new Vector3d(
+                Instance.positions_from_ffi[i].x,
+                Instance.positions_from_ffi[i].y,
+                Instance.positions_from_ffi[i].z
+            );
+        }
+        return bodyPositions;
+    }
+
+    /// <summary>
+    /// Get current positions for all ships
+    /// </summary>
+    public static Vector3d[] GetCurrentShipPositions()
+    {
+        if (Instance?.ship_positions_from_ffi == null) return new Vector3d[0];
+        
+        Vector3d[] shipPositions = new Vector3d[Instance.ship_positions_from_ffi.Length];
+        for (int i = 0; i < Instance.ship_positions_from_ffi.Length; i++)
+        {
+            shipPositions[i] = new Vector3d(
+                Instance.ship_positions_from_ffi[i].x,
+                Instance.ship_positions_from_ffi[i].y,
+                Instance.ship_positions_from_ffi[i].z
+            );
+        }
+        return shipPositions;
+    }
+
+    /// <summary>
+    /// Get current simulation time for visual managers
+    /// </summary>
+    public static double GetCurrentSimTime()
+    {
+        return Instance?.current_gametime_by_sim_time ?? 0.0;
+    }
+
+    /// <summary>
+    /// Get simulation pointer for orbit calculations
+    /// </summary>
+    public static System.IntPtr GetSimulationPtr()
+    {
+        return Instance?.simulationPtr ?? System.IntPtr.Zero;
+    }
+
+    /// <summary>
+    /// Get visual GameObject by ID - delegates to current visual manager
+    /// </summary>
+    public static GameObject GetObjectById(long id)
+    {
+        // Try to find current visual manager and delegate to it
+        if (StarmapVisualManager.Instance != null)
+        {
+            return StarmapVisualManager.Instance.GetObjectById(id);
+        }
+        
+        // TODO: Add PlanetaryVisualManager support when created
+        
+        return null;
+    }
+
+    /// <summary>
+    /// Get ID by visual GameObject - delegates to current visual manager
+    /// </summary>
+    public static long GetIdByObject(GameObject obj)
+    {
+        // Try to find current visual manager and delegate to it
+        if (StarmapVisualManager.Instance != null)
+        {
+            return StarmapVisualManager.Instance.GetIdByObject(obj);
+        }
+        
+        // TODO: Add PlanetaryVisualManager support when created
+        
+        return -1;
+    }
+
+    /// <summary>
+    /// Get current object map - delegates to current visual manager
+    /// For backward compatibility with existing UI code
+    /// </summary>
+    public Dictionary<long, GameObject> objMap
+    {
+        get
+        {
+            if (StarmapVisualManager.Instance != null)
+            {
+                return StarmapVisualManager.Instance.GetObjectMap();
+            }
+            
+            // TODO: Add PlanetaryVisualManager support when created
+            
+            return new Dictionary<long, GameObject>();
+        }
+    }
+    
     #endregion
 }

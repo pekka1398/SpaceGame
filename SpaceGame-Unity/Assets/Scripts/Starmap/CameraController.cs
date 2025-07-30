@@ -37,6 +37,23 @@ public class CameraController : MonoBehaviour
 
     void Start()
     {
+        StartCoroutine(DelayedInitialization());
+    }
+
+    System.Collections.IEnumerator DelayedInitialization()
+    {
+        // Wait for visual manager to initialize
+        while (StarmapVisualManager.Instance == null || !StarmapVisualManager.Instance.IsInitialized())
+        {
+            yield return null;
+        }
+        
+        Debug.Log("CameraController: Visual manager ready, initializing camera");
+        InitializeCamera();
+    }
+
+    void InitializeCamera()
+    {
         // Initialize default values from settings (with null check)
         if (SimulationManager.settings != null)
         {
@@ -46,12 +63,15 @@ public class CameraController : MonoBehaviour
         {
             radius = 50f; // Fallback default distance
         }
+        
         currentTarget = SimulationManager.GetObjectById(target_id);
         if (currentTarget == null)
         {
-            Debug.LogWarning($"CameraController: Target body with ID {target_id} not found");
+            Debug.LogWarning($"CameraController: Target body with ID {target_id} not found after waiting for visual manager");
             return;
         }
+
+        Debug.Log($"CameraController: Successfully found target body with ID {target_id}: {currentTarget.name}");
 
         // Subscribe to UI events
         UIEvents.OnBodySelected += OnBodySelectedFromUI;
@@ -102,7 +122,9 @@ public class CameraController : MonoBehaviour
     {
         if (Input.GetMouseButtonDown(0)) // Left click
         {
-            Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
+            UnityEngine.Camera cam = FindFirstObjectByType<UnityEngine.Camera>();
+            if (cam == null) return;
+            Ray ray = cam.ScreenPointToRay(Input.mousePosition);
             if (Physics.Raycast(ray, out RaycastHit hit))
             {
                 // Try to get body ID first

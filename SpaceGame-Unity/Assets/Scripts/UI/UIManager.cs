@@ -57,20 +57,26 @@ public class UIManager : MonoBehaviour
     [Tooltip("Currently selected ship ID (-1 if none)")]
     [SerializeField] private int selectedShipId = -1;
 
+    [Header("Scene Context")]
+    [Tooltip("Current scene mode for context-aware UI")]
+    [SerializeField] private SceneTransitionManager.ViewMode currentSceneMode = SceneTransitionManager.ViewMode.Starmap;
+
     #region Singleton Pattern (Optional)
     public static UIManager Instance { get; private set; }
     #endregion
 
     void Awake()
     {
-        // Singleton setup (optional, for easy access from other scripts)
+        // Singleton setup with persistence across scene changes
         if (Instance == null)
         {
             Instance = this;
+            DontDestroyOnLoad(gameObject);
+            Debug.Log("UIManager initialized and set to persist across scenes");
         }
         else
         {
-            Debug.LogWarning("Multiple UIManager instances found! Destroying duplicate.");
+            Debug.Log("UIManager already exists, destroying duplicate");
             Destroy(gameObject);
             return;
         }
@@ -675,30 +681,51 @@ public class UIManager : MonoBehaviour
     #region Input Handling
     void HandleGlobalUIInput()
     {
-        // Toggle icon overlay
-        if (Input.GetKeyDown(iconToggleKey))
-        {
-            ToggleIconOverlay();
-        }
-
-        // Toggle maneuver planner
-        if (Input.GetKeyDown(maneuverPlannerToggleKey))
-        {
-            ToggleManeuverPlanner();
-        }
-
-        // Toggle ship status UI
+        // Always available inputs (work in all scenes)
         if (Input.GetKeyDown(shipStatusToggleKey))
         {
             ToggleShipStatus();
         }
 
-        // Future: Add more global UI input handling here
-        // Example:
-        // if (Input.GetKeyDown(minimapToggleKey))
-        // {
-        //     ToggleMinimap();
-        // }
+        // Scene-specific inputs
+        switch (currentSceneMode)
+        {
+            case SceneTransitionManager.ViewMode.Starmap:
+                HandleStarmapInput();
+                break;
+            case SceneTransitionManager.ViewMode.Planetary:
+                HandlePlanetaryInput();
+                break;
+        }
+    }
+
+    void HandleStarmapInput()
+    {
+        // Starmap-specific inputs
+        if (Input.GetKeyDown(iconToggleKey))
+        {
+            ToggleIconOverlay();
+        }
+
+        if (Input.GetKeyDown(maneuverPlannerToggleKey))
+        {
+            ToggleManeuverPlanner();
+        }
+    }
+
+    void HandlePlanetaryInput()
+    {
+        // Planetary-specific inputs
+        // Icon overlay toggle still available but with different behavior
+        if (Input.GetKeyDown(iconToggleKey))
+        {
+            // In planetary mode, maybe toggle surface markers instead of orbital icons
+            ToggleIconOverlay();
+        }
+
+        // Maneuver planner not available in planetary mode
+        // Future: Add planetary-specific inputs here
+        // Example: Landing UI toggle, Surface navigation, etc.
     }
     #endregion
 
@@ -721,9 +748,17 @@ public class UIManager : MonoBehaviour
 
     /// <summary>
     /// Toggle the maneuver planner UI on/off.
+    /// Only works in Starmap mode.
     /// </summary>
     public void ToggleManeuverPlanner()
     {
+        // Only allow maneuver planner in starmap mode
+        if (currentSceneMode != SceneTransitionManager.ViewMode.Starmap)
+        {
+            Debug.Log("Maneuver planner only available in Starmap mode");
+            return;
+        }
+
         maneuverPlannerVisible = !maneuverPlannerVisible;
 
         // Show/hide the maneuver planner UI panel
@@ -783,7 +818,8 @@ public class UIManager : MonoBehaviour
         UIEvents.OnBodySelected += OnBodySelected;
         UIEvents.OnCameraTargetChanged += OnCameraTargetChanged;
 
-        // Future: Subscribe to more events as needed
+        // Subscribe to scene transition events for context-aware UI
+        SceneTransitionManager.OnSceneTransition += OnSceneTransition;
     }
 
     void CleanupEventSubscriptions()
@@ -791,6 +827,73 @@ public class UIManager : MonoBehaviour
         // Unsubscribe from events to prevent memory leaks
         UIEvents.OnBodySelected -= OnBodySelected;
         UIEvents.OnCameraTargetChanged -= OnCameraTargetChanged;
+        SceneTransitionManager.OnSceneTransition -= OnSceneTransition;
+    }
+
+    void OnSceneTransition(SceneTransitionManager.ViewMode newMode, int planetId)
+    {
+        Debug.Log($"UIManager: Scene transition to {newMode}, planet {planetId}");
+        currentSceneMode = newMode;
+        UpdateUIForSceneMode(newMode);
+    }
+
+    void UpdateUIForSceneMode(SceneTransitionManager.ViewMode mode)
+    {
+        switch (mode)
+        {
+            case SceneTransitionManager.ViewMode.Starmap:
+                ConfigureStarmapUI();
+                break;
+            case SceneTransitionManager.ViewMode.Planetary:
+                ConfigurePlanetaryUI();
+                break;
+        }
+    }
+
+    void ConfigureStarmapUI()
+    {
+        Debug.Log("UIManager: Configuring UI for Starmap mode");
+        
+        // Always visible in starmap
+        if (timeControlUI != null) timeControlUI.gameObject.SetActive(true);
+        if (shipStatusUI != null) shipStatusUI.gameObject.SetActive(true);
+        
+        // Starmap-specific UI
+        if (maneuverPlannerUI != null) 
+        {
+            maneuverPlannerUI.gameObject.SetActive(true);
+            // Restore previous visibility state if it was manually toggled
+            if (!maneuverPlannerVisible)
+            {
+                maneuverPlannerUI.gameObject.SetActive(false);
+            }
+        }
+        
+        // Show orbital icons in starmap
+        iconOverlayVisible = true;
+        SetIconVisibility(iconOverlayVisible);
+    }
+
+    void ConfigurePlanetaryUI()
+    {
+        Debug.Log("UIManager: Configuring UI for Planetary mode");
+        
+        // Always visible in planetary
+        if (timeControlUI != null) timeControlUI.gameObject.SetActive(true);
+        if (shipStatusUI != null) shipStatusUI.gameObject.SetActive(true);
+        
+        // Hide starmap-specific UI
+        if (maneuverPlannerUI != null) 
+        {
+            maneuverPlannerUI.gameObject.SetActive(false);
+        }
+        
+        // Hide orbital icons in planetary view (focus on surface)
+        iconOverlayVisible = false;
+        SetIconVisibility(iconOverlayVisible);
+        
+        // TODO: Show planetary-specific UI elements here
+        // Examples: Landing UI, Surface Navigation, Atmospheric Info
     }
 
     /// <summary>

@@ -780,3 +780,7 @@ simulation積分(積分步長) 可以異步自適應步長->snapshots(buffer len
   So the performance impact is minimal - the central body selection uses simple Kepler       
   math, and the heavy n-body integration only runs occasionally, not every physics
   timestep.
+
+
+
+  

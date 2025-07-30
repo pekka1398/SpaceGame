@@ -32,7 +32,7 @@ MonoBehaviour:
   samplingInterval: 0.001
   maxPointsPerSegment: 1000
   defaultSize: 24
-  defaultAlpha: 0.1
+  defaultAlpha: 0.3
   defaultBodySprite: {fileID: 0}
   defaultShipSprite: {fileID: 0}
   screenEdgeBuffer: 50

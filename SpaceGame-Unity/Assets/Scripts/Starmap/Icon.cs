@@ -137,9 +137,9 @@ public class Icon : MonoBehaviour
     /// <summary>
     /// Update icon position and visibility - moved from IconOverlay.UpdateIconPositions()
     /// </summary>
-    public void UpdateIcon(Camera camera, Canvas parentCanvas)
+    public void UpdateIcon(UnityEngine.Camera camera, Canvas parentCanvas)
     {
-        if (!iconInitialized || iconGameObject == null) return;
+        if (!iconInitialized || iconGameObject == null || camera == null) return;
         
         // Get the game object for this ID
         GameObject targetObj = SimulationManager.GetObjectById(id);
@@ -213,12 +213,12 @@ public class Icon : MonoBehaviour
     /// <summary>
     /// Helper methods for icon system - moved from IconOverlay
     /// </summary>
-    private bool IsWithinScreenBounds(Vector3 screenPos, Camera camera, float buffer)
+    private bool IsWithinScreenBounds(Vector3 screenPos, UnityEngine.Camera camera, float buffer)
     {
         return screenPos.x >= -buffer &&
-               screenPos.x <= camera.pixelWidth + buffer &&
+               screenPos.x <= Screen.width + buffer &&
                screenPos.y >= -buffer &&
-               screenPos.y <= camera.pixelHeight + buffer;
+               screenPos.y <= Screen.height + buffer;
     }
 
     private Color GetObjectColor(GameObject obj)
