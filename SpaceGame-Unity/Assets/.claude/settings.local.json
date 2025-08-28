@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(/mnt/d/sungw/桌面/SpaceGame/**)",
+      "Read(/mnt/d/sungw/桌面/SpaceGame/**)",
+      "Read(/mnt/d/sungw/桌面/SpaceGame/**)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}
